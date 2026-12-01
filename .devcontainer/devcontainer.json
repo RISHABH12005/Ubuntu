@@ -1,15 +1,10 @@
 {
-  "name": "Ubuntu 24.04 XFCE Desktop",
-  "build": {
-    "dockerfile": "Dockerfile"
-  },
+  "name": "Ubuntu 24.04.5 LTS – Desktop Portal",
+  "build": { "dockerfile": "Dockerfile" },
   "forwardPorts": [6080],
   "portsAttributes": {
-    "6080": {
-      "label": "XFCE desktop",
-      "onAutoForward": "openBrowser",
-      "visibility": "private"
-    }
+    "6080": { "label": "Ubuntu Desktop Portal", "onAutoForward": "openBrowser" },
+    "5901": { "onAutoForward": "ignore" }
   },
   "postStartCommand": "/usr/local/bin/start-desktop",
   "remoteUser": "vscode"

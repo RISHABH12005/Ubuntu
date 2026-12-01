@@ -1,0 +1,35 @@
+name: Ubuntu desktop smoke test
+on:
+  push:
+    paths:
+      - '.devcontainer/**'
+      - 'tests/**'
+      - '.github/workflows/desktop-smoke.yml'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit test portal
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-aiohttp
+          /usr/bin/python3 -m unittest discover -s tests -v
+      - name: Build Ubuntu 24.04.5 desktop image
+        run: docker build -t ubuntu-desktop .devcontainer
+      - name: Test all three real desktop sessions
+        run: |
+          docker run --rm --init --shm-size=1g --user vscode \
+            -e NOVNC_USERNAME=test -e NOVNC_PASSWORD=smoke-test-only \
+            -v "$PWD/tests:/tests:ro" ubuntu-desktop bash -ec '
+              trap "cat ~/.local/state/ubuntu-desktop/*.log 2>/dev/null || true" EXIT
+              /usr/local/bin/start-desktop
+              /usr/bin/python3 /tests/smoke_desktops.py
+            '

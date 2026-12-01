@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ubuntu Desktop Portal</title>
+<style>
+:root{color-scheme:dark;--bg:#16111a;--surface:#241c2a;--accent:#e95420;--muted:#b7aabf}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#382340,var(--bg) 62%);color:#fff;font:16px/1.5 system-ui,sans-serif;min-height:100vh}header{padding:20px 5%;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #ffffff15}header strong{font-size:20px}.badge{font-size:13px;border:1px solid #ffffff25;border-radius:20px;padding:7px 13px;color:#dccce2}main{width:min(960px,92%);margin:10vh auto 0;text-align:center}h1{font-size:clamp(32px,5vw,52px);line-height:1.1;margin:0 0 12px}p{color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:40px 0 24px}button{font:inherit;cursor:pointer;color:white;background:var(--surface);border:1px solid #ffffff20;border-radius:14px;padding:15px}button:hover,button:focus-visible{border-color:var(--accent);outline:2px solid var(--accent);outline-offset:3px}button:disabled{opacity:.55;cursor:wait}.card{text-align:left;padding:24px;min-height:195px;display:flex;flex-direction:column;gap:8px}.icon{font-size:32px;color:#f17950}.card strong{font-size:21px}.card small{color:var(--muted);font-size:14px}.launch{color:#ff9876;margin-top:auto;font-weight:600}#status{min-height:48px;color:#ffb294}#viewer{position:fixed;inset:0;background:#111;display:flex;flex-direction:column}#viewer[hidden]{display:none}#bar{display:flex;align-items:center;gap:12px;background:#241c2a;padding:8px 16px;flex-wrap:wrap}#bar button{padding:6px 12px}#view-status{margin-left:auto;color:#c7bccc}#screen{flex:1;min-height:0;overflow:hidden}footer{font-size:13px;color:var(--muted);margin-bottom:20px}@media(max-width:680px){.cards{grid-template-columns:1fr;margin:24px 0}.card{min-height:140px}main{margin-top:6vh}header{gap:10px;flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<header><strong>Ubuntu Desktop</strong><span class="badge">24.04.5 LTS · Noble Numbat</span></header>
+<main>
+<h1>Choose your desktop.</h1>
+<p>One Ubuntu system. Three real graphical desktop environments.</p>
+<div class="cards">
+<button class="card" data-desktop="kde"><span class="icon" aria-hidden="true">◈</span><strong>KDE Plasma</strong><small>Customizable desktop with a traditional taskbar.</small><span class="launch">Launch KDE →</span></button>
+<button class="card" data-desktop="gnome"><span class="icon" aria-hidden="true">◆</span><strong>GNOME</strong><small>Ubuntu's modern graphical shell and app overview.</small><span class="launch">Launch GNOME →</span></button>
+<button class="card" data-desktop="xfce"><span class="icon" aria-hidden="true">▦</span><strong>Xfce</strong><small>Lightweight, responsive desktop for lower resource use.</small><span class="launch">Launch Xfce →</span></button>
+</div>
+<div id="status" role="status" aria-live="polite">Choose a desktop to begin.</div>
+<footer>Private Codespaces connection · noVNC · Only one desktop runs at a time</footer>
+</main>
+<section id="viewer" hidden aria-label="Remote desktop">
+<div id="bar"><button id="back">← Choose desktop</button><strong id="current"></strong><button id="fullscreen">Fullscreen</button><span id="view-status" role="status"></span></div>
+<div id="screen"></div>
+</section>
+<script type="module">
+const csrf='__CSRF__';
+const names={kde:'KDE Plasma',gnome:'GNOME',xfce:'Xfce'};
+const buttons=[...document.querySelectorAll('[data-desktop]')];
+const status=document.querySelector('#status');
+const viewer=document.querySelector('#viewer');
+const screen=document.querySelector('#screen');
+const viewStatus=document.querySelector('#view-status');
+let active=null, rfb=null;
+try{const response=await fetch('/api/status');if(response.ok){active=(await response.json()).desktop;if(active)status.textContent=names[active]+' is running. Select it to reconnect.';}}catch{}
+function disconnect(){if(rfb){const old=rfb;rfb=null;old.disconnect();}screen.replaceChildren();viewer.hidden=true;}
+async function launch(desktop){
+ if(active&&active!==desktop&&!confirm('Switch desktop? Open graphical applications in '+names[active]+' will close. Save your work first.'))return;
+ buttons.forEach(b=>b.disabled=true);
+ status.textContent='Starting '+names[desktop]+'… Please wait.';
+ try{
+  const {default:RFB}=await import('/novnc/core/rfb.js');
+  const response=await fetch('/api/launch/'+desktop,{method:'POST',headers:{'X-Desktop-CSRF':csrf}});
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.error||'Unable to launch desktop.');
+  active=desktop;
+  viewer.hidden=false;
+  document.querySelector('#current').textContent=names[desktop];
+  viewStatus.textContent='Connecting…';
+  const url=new URL('/ws',location.href);url.protocol=location.protocol==='https:'?'wss:':'ws:';
+  url.searchParams.set('token',csrf);url.searchParams.set('desktop',desktop);
+  rfb=new RFB(screen,url.href);
+  rfb.scaleViewport=true;rfb.resizeSession=true;
+  const connection=rfb;
+  rfb.addEventListener('connect',()=>{if(rfb===connection)viewStatus.textContent='Connected';});
+  rfb.addEventListener('disconnect',()=>{if(rfb===connection){disconnect();status.textContent='Disconnected. Select a desktop to reconnect.';}});
+  status.textContent=names[desktop]+' is running.';
+ }catch(error){disconnect();status.textContent='Could not start '+names[desktop]+': '+error.message+' Check the Codespaces terminal logs.';active=null;}
+ finally{buttons.forEach(b=>b.disabled=false);}
+}
+buttons.forEach(button=>button.addEventListener('click',()=>launch(button.dataset.desktop)));
+document.querySelector('#back').addEventListener('click',()=>{disconnect();status.textContent=active?names[active]+' is still running. Select it to reconnect.':'Choose a desktop.';});
+document.querySelector('#fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await viewer.requestFullscreen();}catch{viewStatus.textContent='Fullscreen not available.';}});
+</script>
+</body>
+</html>

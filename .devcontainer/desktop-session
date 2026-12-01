@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+unset SESSION_MANAGER DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY
+export XDG_SESSION_TYPE=x11 LIBGL_ALWAYS_SOFTWARE=1
+case "${1:-}" in
+    kde)
+        export XDG_CURRENT_DESKTOP=KDE DESKTOP_SESSION=plasma KDE_SESSION_VERSION=5
+        kwriteconfig5 --file startkderc --group General --key systemdBoot false
+        exec dbus-run-session -- startplasma-x11
+        ;;
+    xfce)
+        export XDG_CURRENT_DESKTOP=XFCE DESKTOP_SESSION=xfce
+        exec dbus-run-session -- startxfce4
+        ;;
+    gnome)
+        export XDG_CURRENT_DESKTOP=ubuntu:GNOME DESKTOP_SESSION=ubuntu GNOME_SHELL_SESSION_MODE=ubuntu
+        # Noble GNOME 46's session manager depends on systemd user services.
+        # Run the actual GNOME Shell and its settings daemons on X11 directly.
+        exec dbus-run-session -- bash -c '
+            for daemon in /usr/libexec/gsd-*; do
+                [[ -x "$daemon" && ! -d "$daemon" ]] || continue
+                case "$daemon" in
+                    *-power|*-smartcard|*-usb-protection|*-wwan|*-sharing|*-screensaver-proxy) continue ;;
+                esac
+                "$daemon" &
+            done
+            exec gnome-shell --x11 --mode=ubuntu
+        '
+        ;;
+    *) exit 2 ;;
+esac
