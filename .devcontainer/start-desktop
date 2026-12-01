@@ -3,12 +3,22 @@ set -euo pipefail
 state="$HOME/.local/state/ubuntu-desktop"
 mkdir -p "$state"
 chmod 700 "$state"
+# Desktop services use the container system D-Bus even without systemd as PID 1.
+if ! dbus-send --system --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.ListNames >/dev/null 2>&1; then
+    sudo -n service dbus start
+fi
+sudo -n install -d -m 1777 -o root -g root /tmp/.X11-unix
+dbus-send --system --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.ListNames >/dev/null
 # Hold the lock for the lifetime of the service, so repeated starts are harmless.
 nohup flock -n "$state/portal.lock" /usr/bin/python3 /opt/desktop/desktop-portal.py \
     >>"$state/portal.log" 2>&1 </dev/null &
 for ((i=0;i<60;i++)); do
-    if curl -fsS --max-time 1 http://127.0.0.1:6080/healthz >/dev/null; then
-        echo "Ubuntu desktop portal: https://${CODESPACE_NAME:-localhost}-6080.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}/"
+    if curl -fs --max-time 1 http://127.0.0.1:6080/healthz >/dev/null; then
+        if [[ -n "${CODESPACE_NAME:-}" ]]; then
+            echo "Ubuntu desktop portal: https://${CODESPACE_NAME}-6080.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}/"
+        else
+            echo "Ubuntu desktop portal: http://127.0.0.1:6080/"
+        fi
         exit 0
     fi
     sleep 1

@@ -17,6 +17,7 @@ case "${1:-}" in
         # Noble GNOME 46's session manager depends on systemd user services.
         # Run the actual GNOME Shell and its settings daemons on X11 directly.
         exec dbus-run-session -- bash -c '
+            dbus-update-activation-environment DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_RUNTIME_DIR
             for daemon in /usr/libexec/gsd-*; do
                 [[ -x "$daemon" && ! -d "$daemon" ]] || continue
                 case "$daemon" in

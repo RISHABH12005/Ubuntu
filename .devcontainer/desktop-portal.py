@@ -3,6 +3,7 @@ import asyncio
 import base64
 import os
 from pathlib import Path
+import re
 import secrets
 import signal
 import subprocess
@@ -99,7 +100,12 @@ class Session:
                         raise RuntimeError("Desktop exited; see session.log")
                     check = await asyncio.create_subprocess_exec("xprop", "-root", "_NET_SUPPORTING_WM_CHECK", env=env, stdout=asyncio.subprocess.PIPE, stderr=subprocess.DEVNULL)
                     output, _ = await check.communicate()
-                    if b"window id # 0x" in output and b"0x0" not in output:
+                    match = re.search(rb"window id # (0x[0-9a-f]+)", output)
+                    if match and int(match.group(1), 16):
+                        # GNOME and Plasma can publish a window-manager ID before their shell finishes loading.
+                        await asyncio.sleep(5)
+                        if not self.active():
+                            raise RuntimeError("Desktop crashed during startup; see session.log")
                         break
                     await asyncio.sleep(.5)
                 else:

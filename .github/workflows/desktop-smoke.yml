@@ -24,12 +24,37 @@ jobs:
           /usr/bin/python3 -m unittest discover -s tests -v
       - name: Build Ubuntu 24.04.5 desktop image
         run: docker build -t ubuntu-desktop .devcontainer
-      - name: Test all three real desktop sessions
+      - name: Start test container
         run: |
-          docker run --rm --init --shm-size=1g --user vscode \
+          docker run -d --name ubuntu-smoke --init --shm-size=1g --network host --user vscode \
             -e NOVNC_USERNAME=test -e NOVNC_PASSWORD=smoke-test-only \
             -v "$PWD/tests:/tests:ro" ubuntu-desktop bash -ec '
-              trap "cat ~/.local/state/ubuntu-desktop/*.log 2>/dev/null || true" EXIT
               /usr/local/bin/start-desktop
-              /usr/bin/python3 /tests/smoke_desktops.py
+              exec sleep infinity
             '
+          for i in {1..60}; do
+            curl -fs http://127.0.0.1:6080/healthz && exit 0
+            sleep 1
+          done
+          exit 1
+      - name: Test all three real desktop sessions
+        run: docker exec ubuntu-smoke /usr/bin/python3 /tests/smoke_desktops.py
+      - name: Install browser test runner
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+      - name: Open and verify each desktop in Chromium
+        run: node tests/browser-smoke.mjs
+      - name: Upload rendered desktop screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu-desktop-screenshots
+          path: desktop-screenshots/
+          if-no-files-found: ignore
+      - name: Collect desktop logs and clean up
+        if: always()
+        run: |
+          docker logs ubuntu-smoke || true
+          docker exec ubuntu-smoke bash -c 'cat ~/.local/state/ubuntu-desktop/*.log' || true
+          docker rm -f ubuntu-smoke || true

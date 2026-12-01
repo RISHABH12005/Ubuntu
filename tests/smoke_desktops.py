@@ -23,9 +23,9 @@ async def main():
             async with client.ws_connect(BASE + "/ws", params={"desktop": desktop, "token": token}, protocols=("binary",)) as ws:
                 hello = await ws.receive(timeout=10)
                 assert hello.type == WSMsgType.BINARY and hello.data.startswith(b"RFB "), (desktop, hello)
-            await asyncio.sleep(2)
+            await asyncio.sleep(8)
             async with client.get(BASE + "/api/status") as response:
-                assert (await response.json())["desktop"] == desktop
+                assert (await response.json())["desktop"] == desktop, f"{desktop}: desktop exited after connection"
             print(desktop, "window manager and VNC handshake OK", flush=True)
 
 
