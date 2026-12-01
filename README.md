@@ -1,50 +1,146 @@
-# Ubuntu 24.04.5 LTS Desktop Portal
+# Ubuntu Desktop Portal
 
-Run real Ubuntu graphical desktop environments in your browser with GitHub Codespaces and noVNC.
+![Ubuntu 24.04.5 LTS](https://img.shields.io/badge/Ubuntu-24.04.5%20LTS-E95420?logo=ubuntu&logoColor=white)
+![GitHub Codespaces](https://img.shields.io/badge/GitHub-Codespaces-181717?logo=github)
+![Desktop Environments](https://img.shields.io/badge/Desktops-3-blue)
+[![Desktop Smoke Test](https://github.com/RISHABH12005/Ubuntu/actions/workflows/desktop-smoke.yml/badge.svg)](https://github.com/RISHABH12005/Ubuntu/actions/workflows/desktop-smoke.yml)
+
+Run **Ubuntu 24.04.5 LTS (Noble Numbat)** with KDE Plasma, GNOME, or Xfce directly in your web browser using GitHub Codespaces and noVNC.
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/RISHABH12005/Ubuntu?quickstart=1)
 
-## Open the desktop
+## Desktop Environments
 
-1. Open the link above to create a Codespace. Choose **4 cores / 16 GB RAM** or more if available; building all three desktops takes time and disk space.
-2. Wait for the container build and desktop portal to start. For existing Codespaces, pull the latest main and run **Codespaces: Rebuild Container**.
-3. Open the automatically forwarded **Ubuntu Desktop Portal (6080)** link from the **Ports** tab. The browser opens a desktop selector at the root URL, not a VNC login screen.
-4. Authenticate with your desktop credentials (see below), then click **KDE Plasma**, **GNOME**, or **Xfce**. No terminal commands are needed to choose the desktop.
-5. Use **Choose desktop** to return to the portal. Switching closes the previous graphical session, so save your files first. Selecting the same desktop reconnects without restarting it.
+| Desktop | Version | Description | Applications |
+| :--- | :--- | :--- | :--- |
+| **KDE Plasma** | Plasma 5 | Modern, customizable desktop | Dolphin, Konsole |
+| **GNOME** | GNOME 46 | Ubuntu-style graphical desktop | Nautilus, GNOME Terminal |
+| **Xfce** | Xfce 4 | Lightweight and responsive desktop | Thunar, Xfce Terminal |
 
-## Desktop options
+All three desktop environments run on the same Ubuntu 24.04.5 LTS container.
 
-| Desktop | Environment |
-| --- | --- |
-| KDE Plasma | Plasma 5, X11, Dolphin, Konsole |
-| GNOME | Ubuntu GNOME Shell 46, X11, Nautilus, GNOME Terminal |
-| Xfce | Xfce 4, Thunar, Xfce Terminal |
+## Features
 
-All run on the same Ubuntu 24.04.5 LTS (Noble Numbat) container. The build checks the actual release after updating the base-files package and fails rather than mislabeling another point release. Ubuntu security updates remain enabled. Firefox uses Mozilla's signed APT repository instead of Snap.
+- Browser-based desktop selection and one-click launching after authentication
+- Switch between KDE Plasma, GNOME and Xfce
+- Fullscreen graphical desktop using noVNC
+- Firefox installed from Mozilla's signed APT repository
+- Private port forwarding and password-protected access
+- Ubuntu version verification and security updates
 
-Codespaces is a container, not a full Ubuntu VM: the host kernel is shared, there is no normal systemd login manager, and GNOME Shell runs directly with a session D-Bus and settings daemons. Hardware acceleration is not required. Some hardware-dependent desktop controls, login/logout, and system services are unavailable.
+## Getting Started
 
-## Private access
+### 1. Create a Codespace
 
-Keep port **6080 private**; do not publicly forward it or VNC port 5901. The portal binds only to loopback and additionally requires HTTP Basic authentication, using the existing protected credentials file. For a persistent custom login, set Codespaces secrets **NOVNC_USERNAME** and **NOVNC_PASSWORD** and restart the Codespace. Otherwise a strong generated password is stored in the private file:
+Click the **Open in GitHub Codespaces** button above.
+
+A machine with **4 CPU cores and 16 GB RAM** or more is recommended. Wait for the initial container build to finish.
+
+> [!NOTE]
+> If you already have a Codespace, pull the latest changes and select **Codespaces: Rebuild Container** from the Command Palette.
+
+### 2. Open the Desktop Portal
+
+1. Open the **Ports** tab in Codespaces.
+2. Find **Ubuntu Desktop Portal — 6080**.
+3. Click the forwarded URL or the **Open in Browser** icon.
+
+### 3. Sign In
+
+Run the following command in the Codespaces terminal to retrieve your desktop credentials if you have not configured your own:
 
 ```bash
 cat ~/.vnc/websockify-auth
 ```
 
-The format is `username:password`. Use it at the browser prompt; do not share it. Only the authenticated portal relays the VNC connection. 
+The output follows the format `username:password`. Enter those credentials at the browser prompt.
+
+### 4. Select a Desktop
+
+Choose **KDE Plasma**, **GNOME**, or **Xfce** from the portal. Wait for the desktop to load.
+
+Use **Fullscreen** to expand the desktop, or **Choose desktop** to return to the selection page.
+
+> [!IMPORTANT]
+> Save your work before switching desktop environments. Switching closes the previous graphical session; selecting the same desktop reconnects to it.
+
+## System Configuration
+
+| Component | Configuration |
+| :--- | :--- |
+| Operating system | Ubuntu 24.04.5 LTS |
+| Codename | Noble Numbat |
+| Environment | GitHub Codespaces |
+| Display server | X11 / TigerVNC |
+| Browser client | noVNC |
+| Portal port | 6080 (private) |
+| VNC port | 5901 (loopback only) |
+
+The container build verifies the actual Ubuntu point release and fails if it is not **24.04.5 LTS**.
+
+## Security
+
+Keep port **6080 private** and never publicly forward port **5901**. The portal binds to the loopback interface and requires HTTP Basic authentication.
+
+To configure your own persistent credentials, create these [Codespaces secrets](https://github.com/settings/codespaces):
+
+| Secret | Purpose |
+| :--- | :--- |
+| `NOVNC_USERNAME` | Desktop login username |
+| `NOVNC_PASSWORD` | Strong desktop login password |
+
+Grant this repository access to both secrets and restart the Codespace. Otherwise, the portal uses a generated password stored in the protected credentials file.
+
+## Project Structure
+
+```text
+Ubuntu/
+├── .devcontainer/
+│   ├── Dockerfile
+│   ├── devcontainer.json
+│   ├── desktop-portal.py
+│   ├── desktop-session
+│   ├── portal.html
+│   └── start-desktop
+├── .github/
+│   └── workflows/
+│       └── desktop-smoke.yml
+├── tests/
+│   ├── smoke_desktops.py
+│   └── test_portal.py
+├── LICENSE
+└── README.md
+```
 
 ## Troubleshooting
 
-- Portal does not open: open the forwarded 6080 URL, not localhost on your own computer.
-- If an old build still displays the old VNC screen, rebuild the Codespace.
-- If startup fails, inspect the logs in the Codespaces terminal:
+| Problem | Solution |
+| :--- | :--- |
+| Portal does not open | Open the forwarded port 6080 URL from Codespaces. |
+| Old VNC screen appears | Rebuild the Codespaces container. |
+| Login credentials are unknown | Run `cat ~/.vnc/websockify-auth` in the terminal. |
+| Desktop fails to start | Check the portal, VNC and desktop session logs. |
+
+### Verify Ubuntu Version
 
 ```bash
 cat /etc/os-release
+```
+
+### Check Desktop Logs
+
+```bash
 tail -n 100 ~/.local/state/ubuntu-desktop/portal.log
 tail -n 100 ~/.local/state/ubuntu-desktop/vnc.log
 tail -n 100 ~/.local/state/ubuntu-desktop/session.log
 ```
 
-Restart the portal by stopping and restarting the Codespace. Stop the Codespace when finished to avoid unnecessary compute usage.
+Stop and restart the Codespace if the portal needs restarting. Stop your Codespace when finished to avoid unnecessary compute usage.
+
+## Limitations
+
+Codespaces runs a container rather than a full Ubuntu virtual machine. It shares the host kernel and does not provide a conventional systemd login manager. GNOME Shell runs with a session D-Bus and settings daemons; some hardware-dependent controls, login/logout functionality and system services are unavailable.
+
+## License
+
+See the [LICENSE](LICENSE) file.
