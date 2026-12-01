@@ -25,6 +25,7 @@ jobs:
       - name: Build Ubuntu 24.04.5 desktop image
         run: docker build -t ubuntu-desktop .devcontainer
       - name: Start test container
+        id: container
         run: |
           docker run -d --name ubuntu-smoke --init --shm-size=1g --network host --user vscode \
             -e NOVNC_USERNAME=test -e NOVNC_PASSWORD=smoke-test-only \
@@ -40,10 +41,12 @@ jobs:
       - name: Test all three real desktop sessions
         run: docker exec ubuntu-smoke /usr/bin/python3 /tests/smoke_desktops.py
       - name: Install browser test runner
+        if: always() && steps.container.outcome == 'success'
         run: |
           npm install --no-save --no-package-lock playwright
           npx playwright install --with-deps chromium
       - name: Open and verify each desktop in Chromium
+        if: always() && steps.container.outcome == 'success'
         run: node tests/browser-smoke.mjs
       - name: Upload rendered desktop screenshots
         if: always()

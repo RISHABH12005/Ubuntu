@@ -9,6 +9,7 @@ const context = await browser.newContext({
 });
 const page = await context.newPage();
 const errors = [];
+const failures = [];
 page.on('pageerror', error => errors.push(error.message));
 page.on('dialog', dialog => dialog.accept());
 await mkdir('desktop-screenshots', {recursive: true});
@@ -18,8 +19,9 @@ try {
   await page.getByRole('heading', {name: 'Choose your desktop.'}).waitFor();
   await page.screenshot({path:'desktop-screenshots/portal.png'});
   for (const desktop of ['xfce', 'kde', 'gnome']) {
+    try {
     await page.locator(`[data-desktop="${desktop}"]`).click();
-    await page.locator('#view-status').getByText('Connected', {exact:true}).waitFor({timeout: 120000});
+    await page.locator('#view-status').filter({hasText:/^Connected$/}).waitFor({timeout: 120000});
     const canvas = page.locator('#screen canvas').first();
     await canvas.waitFor({state:'visible', timeout: 30000});
     // Wait for actual decoded framebuffer pixels, not just the RFB handshake.
@@ -34,7 +36,7 @@ try {
         if (colors.size > 32) return true;
       }
       return false;
-    }, {timeout: 30000});
+    }, null, {timeout: 30000});
     await page.waitForTimeout(6000);
     assert.equal(await page.locator('#view-status').textContent(), 'Connected');
     assert.equal(await page.evaluate(async () => (await (await fetch('/api/status')).json()).desktop), desktop);
@@ -43,11 +45,16 @@ try {
     await page.keyboard.press('Escape');
     await page.locator('#back').click();
     await page.locator(`[data-desktop="${desktop}"]`).click();
-    await page.locator('#view-status').getByText('Connected', {exact:true}).waitFor({timeout:30000});
+    await page.locator('#view-status').filter({hasText:/^Connected$/}).waitFor({timeout:30000});
     await page.locator('#back').click();
     console.log(`${desktop}: browser rendered real pixels, input sent, reconnect successful`);
+    } catch (error) {
+      failures.push(`${desktop}: ${error.message}`);
+      await page.screenshot({path:`desktop-screenshots/${desktop}-failure.png`});
+      await page.reload();
+    }
   }
-  assert.deepEqual(errors, []);
+  assert.deepEqual([...failures, ...errors], []);
 } finally {
   await browser.close();
 }

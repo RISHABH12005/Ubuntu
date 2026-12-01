@@ -8,6 +8,14 @@ if ! dbus-send --system --print-reply --dest=org.freedesktop.DBus /org/freedeskt
     sudo -n service dbus start
 fi
 sudo -n install -d -m 1777 -o root -g root /tmp/.X11-unix
+# GNOME 46 detects logind by checking this directory, which may be left
+# behind by package installation even when systemd is not running.
+# Remove only an EMPTY stale directory in the container, never a live seat.
+if [[ "$(cat /proc/1/comm)" != systemd && -d /run/systemd/seats ]]; then
+    if ! dbus-send --system --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.NameHasOwner string:org.freedesktop.login1 | grep -q "boolean true"; then
+        sudo -n rmdir /run/systemd/seats
+    fi
+fi
 dbus-send --system --print-reply --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.ListNames >/dev/null
 # Hold the lock for the lifetime of the service, so repeated starts are harmless.
 nohup flock -n "$state/portal.lock" /usr/bin/python3 /opt/desktop/desktop-portal.py \
