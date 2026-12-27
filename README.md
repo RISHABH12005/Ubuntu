@@ -41,13 +41,15 @@ A machine with **4 CPU cores and 16 GB RAM** or more is recommended. Wait for th
 
 ### 2. Open the Desktop Portal
 
-1. Open the **Ports** tab in Codespaces.
-2. The portal is configured to open automatically after startup. If it does not, find **Ubuntu Desktop Portal — 6080** and click its forwarded URL.
+1. Once the build finishes, Codespaces is configured to open the portal in a separate browser tab.
+2. If your browser does not open it automatically, open the **Ports** tab, find **Ubuntu Desktop Portal — 6080** and click its forwarded URL.
 3. For an existing running Codespace, bookmark its private portal URL. To directly start a specific desktop after authentication, append `?desktop=kde`, `?desktop=gnome`, or `?desktop=xfce`. The startup command prints the three full links in the terminal. A new Codespace has a new private URL.
 
 ### 3. Sign In
 
-Run the following command in the Codespaces terminal to retrieve your desktop credentials if you have not configured your own:
+The interactive Codespaces terminal displays the portal URL, username and password when the service is ready. Each new Codespace creates a random six-character username and six-character password (mixed uppercase, lowercase and digits) by default; both are required in addition to GitHub private-port access. Restarting the same Codespace preserves its credentials. Do not share or capture the terminal output. User-configured Codespaces secrets override the generated defaults.
+
+If the terminal has no login details yet, open a new terminal or run `desktop-login`. You can also retrieve the current credentials with:
 
 ```bash
 cat ~/.vnc/websockify-auth
@@ -103,6 +105,7 @@ Ubuntu/
 │   ├── Dockerfile
 │   ├── devcontainer.json
 │   ├── desktop-portal.py
+│   ├── desktop-login
 │   ├── desktop-session
 │   ├── portal.html
 │   └── start-desktop

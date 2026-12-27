@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import secrets
 import signal
+import string
 import subprocess
 from aiohttp import web, WSMsgType
 
@@ -15,6 +16,14 @@ DESKTOPS = {"kde": "KDE Plasma", "gnome": "GNOME", "xfce": "Xfce"}
 CSRF = secrets.token_urlsafe(32)
 COOKIE = secrets.token_urlsafe(32)
 VNC_PORT = 5901
+
+
+def short_code():
+    alphabet = string.ascii_letters + string.digits
+    while True:
+        code = ''.join(secrets.choice(alphabet) for _ in range(6))
+        if any(c.isupper() for c in code) and any(c.islower() for c in code) and any(c.isdigit() for c in code):
+            return code
 
 
 def credentials():
@@ -29,7 +38,7 @@ def credentials():
     elif path.exists():
         value = path.read_text().strip()
     else:
-        value = "vscode:" + secrets.token_urlsafe(32)
+        value = short_code() + ":" + short_code()
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as file:
         os.fchmod(file.fileno(), 0o600)

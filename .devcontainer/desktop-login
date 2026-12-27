@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Only ever reveal credentials directly to the user's interactive Codespaces terminal.
+set +x
+if [[ ! -t 1 || ${CODESPACES:-} != true || ${TERM_PROGRAM:-} != vscode || -n ${CI:-} || -n ${GITHUB_ACTIONS:-} ]]; then
+    exit 0
+fi
+auth="$HOME/.vnc/websockify-auth"
+for ((i=0;i<30;i++)); do
+    if [[ -f "$auth" && ! -L "$auth" && -O "$auth" && "$(stat -c '%a' "$auth")" == 600 ]] && curl -fs --max-time 1 http://127.0.0.1:6080/healthz >/dev/null 2>&1; then
+        IFS= read -r value < "$auth" || exit 0
+        if [[ "$value" == *:* && -n "${value%%:*}" && -n "${value#*:}" ]]; then
+            printf '\nUbuntu Desktop Portal is ready.\n'
+            if [[ -n "${CODESPACE_NAME:-}" ]]; then
+                printf 'Portal: https://%s-6080.%s/\n' "$CODESPACE_NAME" "${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}"
+            fi
+            printf 'Username: %s\nPassword: %s\n' "${value%%:*}" "${value#*:}"
+            printf 'Keep these credentials private. Open the portal in a separate browser tab.\n\n'
+            exit 0
+        fi
+    fi
+    sleep 1
+done
+printf '\nDesktop portal may still be starting. Run desktop-login again once ready.\n\n'

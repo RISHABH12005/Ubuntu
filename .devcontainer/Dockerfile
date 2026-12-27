@@ -23,7 +23,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY start-desktop /usr/local/bin/start-desktop
+COPY desktop-login /usr/local/bin/desktop-login
 COPY desktop-session /usr/local/bin/desktop-session
 COPY desktop-portal.py portal.html /opt/desktop/
 RUN cp -aL /usr/share/novnc /opt/desktop/novnc
-RUN chmod +x /usr/local/bin/start-desktop /usr/local/bin/desktop-session
+RUN chmod +x /usr/local/bin/start-desktop /usr/local/bin/desktop-session /usr/local/bin/desktop-login \
+    && printf '\n# Show desktop login details only in an interactive Codespaces terminal.\nif [[ $- == *i* ]]; then /usr/local/bin/desktop-login; fi\n' >> /home/vscode/.bashrc

@@ -2,6 +2,8 @@
 import asyncio
 import base64
 import importlib.util
+import os
+from unittest.mock import patch
 from pathlib import Path
 import tempfile
 import unittest
@@ -13,6 +15,31 @@ path = Path(__file__).resolve().parents[1] / ".devcontainer/desktop-portal.py"
 spec = importlib.util.spec_from_file_location("portal", path)
 portal = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(portal)
+
+
+class CredentialTests(unittest.TestCase):
+    def test_new_homes_unique_and_restart_stable(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            values = []
+            for home in (a, b):
+                with patch.dict(os.environ, {"HOME": home}, clear=True), patch.object(portal, "STATE", Path(home) / "state"):
+                    first = portal.credentials()
+                    self.assertEqual(first, portal.credentials())
+                    path = Path(home) / ".vnc/websockify-auth"
+                    self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                    name, password = path.read_text().strip().split(":", 1)
+                    for code in (name, password):
+                        self.assertRegex(code, r"^[A-Za-z0-9]{6}$")
+                        self.assertTrue(any(c.isupper() for c in code))
+                        self.assertTrue(any(c.islower() for c in code))
+                        self.assertTrue(any(c.isdigit() for c in code))
+                    values.append((name, password))
+            self.assertNotEqual(values[0][0], values[1][0])
+            self.assertNotEqual(values[0][1], values[1][1])
+
+    def test_explicit_user_credentials_preserved(self):
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {"HOME": home, "NOVNC_USERNAME": "demo", "NOVNC_PASSWORD": "demo-only"}, clear=True), patch.object(portal, "STATE", Path(home) / "state"):
+            self.assertEqual(portal.credentials(), "Basic " + base64.b64encode(b"demo:demo-only").decode())
 
 
 class FakeSession:
