@@ -21,7 +21,8 @@ All three desktop environments run on the same Ubuntu 24.04 LTS container.
 
 ## Features
 
-- Browser-based desktop selection and one-click launching after authentication
+- Responsive one-click desktop cards with recognizable Ubuntu and desktop logos, keyboard focus, reduced-motion support and animated Ubuntu watermark
+- GNOME Yaru appearance, Xubuntu Xfce defaults and Plasma launcher pins for installed apps only
 - Switch between KDE Plasma, GNOME and Xfce
 - Fullscreen graphical desktop using noVNC
 - Firefox installed from Mozilla's signed APT repository
@@ -82,7 +83,7 @@ The container build verifies Ubuntu `VERSION_ID=24.04` and `VERSION_CODENAME=nob
 
 ## Automated maintenance
 
-Every Sunday the Desktop Smoke Test rebuilds the image from a fresh Ubuntu 24.04 base with current package updates, records the installed Ubuntu and KDE Plasma/GNOME/Xfce versions, and verifies all three real desktops including authenticated direct links and browser reconnects. See the [Actions results](https://github.com/RISHABH12005/Ubuntu/actions/workflows/desktop-smoke.yml) and the version-report artifact. Failed tests block adoption of a changed image. Rebuild your own Codespace after reviewing successful results; running sessions are not silently upgraded or interrupted.
+Every Sunday the Desktop Smoke Test rebuilds the image from a fresh Ubuntu 24.04 base with current package updates, records the installed Ubuntu and KDE Plasma/GNOME/Xfce versions, and verifies all three real desktops including authenticated direct links and browser reconnects. See the [Actions results](https://github.com/RISHABH12005/Ubuntu/actions/workflows/desktop-smoke.yml) and the version-report artifact. Checks also record browser render and reconnect timing and verify native terminal startup and real keyboard input. CI measurements are not guarantees of real-world network latency. Failed tests block adoption of a changed image. Rebuild your own Codespace after reviewing successful results; running sessions are not silently upgraded or interrupted.
 
 ## Security
 
@@ -147,6 +148,10 @@ Stop and restart the Codespace if the portal needs restarting. Stop your Codespa
 ## Limitations
 
 Codespaces runs a container rather than a full Ubuntu virtual machine. It shares the host kernel and does not provide a conventional systemd login manager. GNOME Shell runs with a session D-Bus and settings daemons; some hardware-dependent controls, login/logout functionality and system services are unavailable.
+
+## Logo attribution
+
+Ubuntu, KDE, GNOME and Xfce marks identify the corresponding installed software. The inline vector marks are sourced from [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 project); the marks remain the property of their respective owners. This independent project is not affiliated with these projects.
 
 ## License
 
