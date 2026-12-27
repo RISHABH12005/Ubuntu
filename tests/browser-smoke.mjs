@@ -18,9 +18,13 @@ try {
   await page.goto('http://127.0.0.1:6080/');
   await page.getByRole('heading', {name: 'Choose your desktop.'}).waitFor();
   await page.screenshot({path:'desktop-screenshots/portal.png'});
+  await page.goto('http://127.0.0.1:6080/?desktop=unknown');
+  await page.getByRole('heading', {name: 'Choose your desktop.'}).waitFor();
+  assert.equal(await page.locator('#viewer').isVisible(), false);
   for (const desktop of ['xfce', 'kde', 'gnome']) {
     try {
-    await page.locator(`[data-desktop="${desktop}"]`).click();
+    // Verify the authenticated direct launch URL, not just the selector button.
+    await page.goto(`http://127.0.0.1:6080/?desktop=${desktop}`);
     await page.locator('#view-status').filter({hasText:/^Connected$/}).waitFor({timeout: 120000});
     const canvas = page.locator('#screen canvas').first();
     await canvas.waitFor({state:'visible', timeout: 30000});

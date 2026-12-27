@@ -1,11 +1,11 @@
 # Ubuntu Desktop Portal
 
-![Ubuntu 24.04.5 LTS](https://img.shields.io/badge/Ubuntu-24.04.5%20LTS-E95420?logo=ubuntu&logoColor=white)
+![Ubuntu 24.04 LTS](https://img.shields.io/badge/Ubuntu-24.04%20LTS-E95420?logo=ubuntu&logoColor=white)
 ![GitHub Codespaces](https://img.shields.io/badge/GitHub-Codespaces-181717?logo=github)
 ![Desktop Environments](https://img.shields.io/badge/Desktops-3-blue)
 [![Desktop Smoke Test](https://github.com/RISHABH12005/Ubuntu/actions/workflows/desktop-smoke.yml/badge.svg)](https://github.com/RISHABH12005/Ubuntu/actions/workflows/desktop-smoke.yml)
 
-Run **Ubuntu 24.04.5 LTS (Noble Numbat)** with KDE Plasma, GNOME, or Xfce directly in your web browser using GitHub Codespaces and noVNC.
+Run **Ubuntu 24.04 LTS (Noble Numbat)** with KDE Plasma, GNOME, or Xfce directly in your web browser using GitHub Codespaces and noVNC.
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/RISHABH12005/Ubuntu?quickstart=1)
 
@@ -17,7 +17,7 @@ Run **Ubuntu 24.04.5 LTS (Noble Numbat)** with KDE Plasma, GNOME, or Xfce direct
 | **GNOME** | GNOME 46 | Ubuntu-style graphical desktop | Nautilus, GNOME Terminal |
 | **Xfce** | Xfce 4 | Lightweight and responsive desktop | Thunar, Xfce Terminal |
 
-All three desktop environments run on the same Ubuntu 24.04.5 LTS container.
+All three desktop environments run on the same Ubuntu 24.04 LTS container.
 
 ## Features
 
@@ -32,7 +32,7 @@ All three desktop environments run on the same Ubuntu 24.04.5 LTS container.
 
 ### 1. Create a Codespace
 
-Click the **Open in GitHub Codespaces** button above.
+Click the **Open in GitHub Codespaces** button above. GitHub sign-in and initial Codespace creation are required; the repository link cannot open a private desktop without a running Codespace.
 
 A machine with **4 CPU cores and 16 GB RAM** or more is recommended. Wait for the initial container build to finish.
 
@@ -42,8 +42,8 @@ A machine with **4 CPU cores and 16 GB RAM** or more is recommended. Wait for th
 ### 2. Open the Desktop Portal
 
 1. Open the **Ports** tab in Codespaces.
-2. Find **Ubuntu Desktop Portal — 6080**.
-3. Click the forwarded URL or the **Open in Browser** icon.
+2. The portal is configured to open automatically after startup. If it does not, find **Ubuntu Desktop Portal — 6080** and click its forwarded URL.
+3. For an existing running Codespace, bookmark its private portal URL. To directly start a specific desktop after authentication, append `?desktop=kde`, `?desktop=gnome`, or `?desktop=xfce`. The startup command prints the three full links in the terminal. A new Codespace has a new private URL.
 
 ### 3. Sign In
 
@@ -68,7 +68,7 @@ Use **Fullscreen** to expand the desktop, or **Choose desktop** to return to the
 
 | Component | Configuration |
 | :--- | :--- |
-| Operating system | Ubuntu 24.04.5 LTS |
+| Operating system | Ubuntu 24.04 LTS |
 | Codename | Noble Numbat |
 | Environment | GitHub Codespaces |
 | Display server | X11 / TigerVNC |
@@ -76,7 +76,11 @@ Use **Fullscreen** to expand the desktop, or **Choose desktop** to return to the
 | Portal port | 6080 (private) |
 | VNC port | 5901 (loopback only) |
 
-The container build verifies the actual Ubuntu point release and fails if it is not **24.04.5 LTS**.
+The container build verifies Ubuntu `VERSION_ID=24.04` and `VERSION_CODENAME=noble`. Point releases and security/package updates within 24.04 LTS are accepted; major distribution upgrades are not automatic.
+
+## Automated maintenance
+
+Every Sunday the Desktop Smoke Test rebuilds the image from a fresh Ubuntu 24.04 base with current package updates, records the installed Ubuntu and KDE Plasma/GNOME/Xfce versions, and verifies all three real desktops including authenticated direct links and browser reconnects. See the [Actions results](https://github.com/RISHABH12005/Ubuntu/actions/workflows/desktop-smoke.yml) and the version-report artifact. Failed tests block adoption of a changed image. Rebuild your own Codespace after reviewing successful results; running sessions are not silently upgraded or interrupted.
 
 ## Security
 

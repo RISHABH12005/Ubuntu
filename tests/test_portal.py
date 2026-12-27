@@ -40,11 +40,12 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_auth_and_selector(self):
         self.assertEqual((await self.client.get("/")).status, 401)
+        self.assertEqual((await self.client.get("/?desktop=gnome")).status, 401)
         self.assertEqual((await self.client.get("/healthz")).status, 200)
         response = await self.client.get("/", headers=self.auth)
         self.assertEqual(response.status, 200)
         page = await response.text()
-        for name in ("KDE Plasma", "GNOME", "Xfce", "24.04.5 LTS"):
+        for name in ("KDE Plasma", "GNOME", "Xfce", "24.04 LTS"):
             self.assertIn(name, page)
         self.assertNotIn("__CSRF__", page)
 
