@@ -2,8 +2,8 @@ FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04
 ARG DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update \
-    && apt-get install -y --only-upgrade base-files \
-    && . /etc/os-release && test "$ID" = ubuntu && test "$VERSION" = "24.04.5 LTS (Noble Numbat)" \
+    && apt-get upgrade -y \
+    && . /etc/os-release && test "$ID" = ubuntu && test "$VERSION_ID" = "24.04" && test "$VERSION_CODENAME" = noble \
     && apt-get install -y --no-install-recommends \
         ca-certificates curl dbus dbus-x11 python3-aiohttp \
         tigervnc-standalone-server novnc xauth x11-utils x11-xserver-utils \

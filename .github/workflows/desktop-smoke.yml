@@ -7,6 +7,9 @@ on:
       - '.github/workflows/desktop-smoke.yml'
   pull_request:
   workflow_dispatch:
+  schedule:
+    # Sunday 02:17 UTC (07:47 IST). Fresh dependency/image rebuild, no automatic merge.
+    - cron: "17 2 * * 0"
 
 permissions:
   contents: read
@@ -22,8 +25,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y python3-aiohttp
           /usr/bin/python3 -m unittest discover -s tests -v
-      - name: Build Ubuntu 24.04.5 desktop image
-        run: docker build -t ubuntu-desktop .devcontainer
+      - name: Build updated Ubuntu 24.04 LTS desktop image
+        run: docker build --pull --no-cache -t ubuntu-desktop .devcontainer
       - name: Start test container
         id: container
         run: |
@@ -38,6 +41,11 @@ jobs:
             sleep 1
           done
           exit 1
+      - name: Record exact Ubuntu and GUI package versions
+        run: |
+          mkdir -p desktop-screenshots
+          docker exec ubuntu-smoke sh -c 'cat /etc/os-release; dpkg-query -W plasma-desktop gnome-shell xfce4-session firefox' | tee desktop-screenshots/versions.txt
+          cat desktop-screenshots/versions.txt >> "$GITHUB_STEP_SUMMARY"
       - name: Test all three real desktop sessions
         run: docker exec ubuntu-smoke /usr/bin/python3 /tests/smoke_desktops.py
       - name: Install browser test runner

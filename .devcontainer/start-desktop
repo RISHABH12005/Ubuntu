@@ -23,9 +23,17 @@ nohup flock -n "$state/portal.lock" /usr/bin/python3 /opt/desktop/desktop-portal
 for ((i=0;i<60;i++)); do
     if curl -fs --max-time 1 http://127.0.0.1:6080/healthz >/dev/null; then
         if [[ -n "${CODESPACE_NAME:-}" ]]; then
-            echo "Ubuntu desktop portal: https://${CODESPACE_NAME}-6080.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}/"
+            url="https://${CODESPACE_NAME}-6080.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN:-app.github.dev}/"
+            echo "Ubuntu desktop portal: $url"
+            echo "KDE Plasma: ${url}?desktop=kde"
+            echo "GNOME: ${url}?desktop=gnome"
+            echo "Xfce: ${url}?desktop=xfce"
         else
-            echo "Ubuntu desktop portal: http://127.0.0.1:6080/"
+            url="http://127.0.0.1:6080/"
+            echo "Ubuntu desktop portal: $url"
+            echo "KDE Plasma: ${url}?desktop=kde"
+            echo "GNOME: ${url}?desktop=gnome"
+            echo "Xfce: ${url}?desktop=xfce"
         fi
         exit 0
     fi

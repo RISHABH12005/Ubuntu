@@ -1,5 +1,5 @@
 {
-  "name": "Ubuntu 24.04.5 LTS – Desktop Portal",
+  "name": "Ubuntu 24.04 LTS – Desktop Portal",
   "build": { "dockerfile": "Dockerfile" },
   "forwardPorts": [6080],
   "portsAttributes": {

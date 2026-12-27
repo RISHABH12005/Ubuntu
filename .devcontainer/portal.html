@@ -10,7 +10,7 @@
 </style>
 </head>
 <body>
-<header><strong>Ubuntu Desktop</strong><span class="badge">24.04.5 LTS · Noble Numbat</span></header>
+<header><strong>Ubuntu Desktop</strong><span class="badge">24.04 LTS · Noble Numbat</span></header>
 <main>
 <h1>Choose your desktop.</h1>
 <p>One Ubuntu system. Three real graphical desktop environments.</p>
@@ -64,6 +64,9 @@ async function launch(desktop){
 buttons.forEach(button=>button.addEventListener('click',()=>launch(button.dataset.desktop)));
 document.querySelector('#back').addEventListener('click',()=>{disconnect();status.textContent=active?names[active]+' is still running. Select it to reconnect.':'Choose a desktop.';});
 document.querySelector('#fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await viewer.requestFullscreen();}catch{viewStatus.textContent='Fullscreen not available.';}});
+// Deep links start only a known desktop after portal authentication; switching still requires confirmation.
+const requested=new URLSearchParams(location.search).get('desktop');
+if(requested&&Object.hasOwn(names,requested))void launch(requested);
 </script>
 </body>
 </html>
