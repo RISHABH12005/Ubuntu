@@ -3,10 +3,15 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { freemem, totalmem } from 'node:os';
 const exec=promisify(execFile);
 const base='http://127.0.0.1:6080';
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-const result={test:'Shared desktop; separate browser contexts, no independent user isolation',limits:{desktopCpu:3,desktopMemoryGiB:8,maxViewers:8},desktops:[],switching:[]};
+const maxViewers=Number(process.env.MAX_VIEWERS||8);
+const soakSeconds=Number(process.env.SOAK_SECONDS||120);
+assert.ok([8,12,16].includes(maxViewers),'Invalid bounded viewer tier');
+assert.ok([120,300].includes(soakSeconds),'Invalid bounded soak');
+const result={test:'Shared desktop; separate browser contexts, no independent user isolation',limits:{desktopCpu:3,desktopMemoryGiB:8,maxViewers,soakSeconds},desktops:[],switching:[]};
 await mkdir('capacity-results',{recursive:true});
 const browser=await chromium.launch({headless:true});
 const xbase=['exec','-u','vscode','-e','DISPLAY=:1','-e','XAUTHORITY=/home/vscode/.local/state/ubuntu-desktop/Xauthority','ubuntu-capacity'];
@@ -17,7 +22,7 @@ async function resources(){
   const metrics=JSON.parse(stdout.trim());
   const cpu=parseFloat(metrics.CPUPerc), memory=parseFloat(metrics.MemPerc);
   assert.ok(Number.isFinite(cpu)&&Number.isFinite(memory),'Missing resource readings');
-  return {cpuPercent:cpu,memoryPercent:memory,memory:metrics.MemUsage,pids:metrics.PIDs,network:metrics.NetIO};
+  return {cpuPercent:cpu,memoryPercent:memory,memory:metrics.MemUsage,pids:metrics.PIDs,network:metrics.NetIO,runnerFreeMiB:Math.round(freemem()/1048576),runnerTotalMiB:Math.round(totalmem()/1048576)};
 }
 async function live(page){
   await page.locator('#view-status').filter({hasText:/^Connected$/}).waitFor({timeout:120000});
@@ -94,6 +99,7 @@ async function verify(viewers,desktop){
   }
   const stats=await resources();
   if(stats.memoryPercent>=80)throw new Error('Stopped at 80% container memory ceiling');
+  if(stats.runnerFreeMiB<512)throw new Error('Stopped below 512 MiB runner free memory');
   return stats;
 }
 async function diagnostics(label){
@@ -163,7 +169,7 @@ try{
     if(index>0)await freshContainer();
     const viewers=[], data={desktop,stages:[],highestPassed:0,soak:null};result.desktops.push(data);
     try{
-      for(const target of [1,2,4,8]){
+      for(const target of [1,2,4,8,12,16].filter(t=>t<=maxViewers)){
         const stage={viewers:target,launchMs:[],frameChangeMs:[],samples:[],passed:false};
         data.stages.push(stage);
         try{
@@ -184,12 +190,12 @@ try{
         }finally{await save();}
       }
       if(viewers.length){
-        // Fixed 120-second soak at highest successful tier, with real framebuffer changes,
+        // Configured bounded soak at highest successful tier, with real framebuffer changes,
         // repeated toolbar/reconnect on primary viewer, and resource checks.
-        const soak={seconds:120,viewers:viewers.length,samples:[],frameChangeMs:[],cycles:0,passed:false};
+        const soak={seconds:soakSeconds,viewers:viewers.length,samples:[],frameChangeMs:[],cycles:0,passed:false};
         data.soak=soak;const start=Date.now();
         try{
-          while(Date.now()-start<120000){
+          while(Date.now()-start<soakSeconds*1000){
             const primary=viewers[0].page;
             await primary.locator('#hide-bar').click();
             await primary.locator('#reveal').click();
@@ -215,5 +221,5 @@ try{
     if(data.highestPassed>0)await switchCheck(desktop,sequence[(index+1)%sequence.length]);
   }
   assert.ok(result.switching.length===3&&result.switching.every(x=>x.passed),'Post-soak switching failed: inspect diagnostics');
-  assert.ok(result.desktops.every(x=>x.highestPassed===8&&x.soak?.passed),'One or more tiers/soaks failed: inspect report');
+  assert.ok(result.desktops.every(x=>x.highestPassed===maxViewers&&x.soak?.passed),'One or more tiers/soaks failed: inspect report');
 }finally{await browser.close();await save();}

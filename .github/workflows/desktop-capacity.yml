@@ -1,6 +1,17 @@
 name: Ubuntu desktop bounded capacity test
 on:
   workflow_dispatch:
+    inputs:
+      max_viewers:
+        description: Maximum shared viewer test tier
+        type: choice
+        options: ['8', '12', '16']
+        default: '8'
+      soak_seconds:
+        description: Bounded soak per desktop
+        type: choice
+        options: ['120', '300']
+        default: '120'
 permissions:
   contents: read
 jobs:
@@ -35,6 +46,9 @@ jobs:
           { nproc; free -h; df -h .; docker inspect --format 'CPUs={{.HostConfig.NanoCpus}} Memory={{.HostConfig.Memory}}' ubuntu-capacity; docker exec ubuntu-capacity cat /etc/os-release; } | tee capacity-results/environment.txt
           docker exec ubuntu-capacity sh -ec 'command -v xmessage'
       - name: Verify real desktop viewer capacity and endurance
+        env:
+          MAX_VIEWERS: ${{ inputs.max_viewers }}
+          SOAK_SECONDS: ${{ inputs.soak_seconds }}
         run: node tests/browser-capacity.mjs
       - name: Save measurements
         if: always()
