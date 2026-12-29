@@ -140,17 +140,37 @@ def native_application_test(desktop):
                     deadline = time.monotonic()+5
                     while "nested-folder" not in xdo("getwindowname", window).stdout and time.monotonic()<deadline:
                         time.sleep(.25)
+                    # Moving from the editable location bar to the file pane is
+                    # essential in Dolphin; shortcuts typed while the address
+                    # editor holds focus can be consumed there.
+                    xdo("windowactivate", "--sync", window).check_returncode()
+                    xdo("key", "--clearmodifiers", "Escape").check_returncode()
+                    xdo("mousemove", "--window", window, "450", "300", "click", "1").check_returncode()
                     time.sleep(.5)
-                    xdo("key", "ctrl+shift+n").check_returncode()
-                    time.sleep(.6)
+                    xdo("key", "--clearmodifiers", "ctrl+shift+n").check_returncode()
+                    # Wait for the native dialog (GNOME may use an in-window
+                    # popover, so it need not have a distinct X11 window).
+                    deadline = time.monotonic()+4
+                    active = window
+                    while time.monotonic() < deadline:
+                        active = xdo("getactivewindow").stdout.strip() or window
+                        if active != window:
+                            break
+                        time.sleep(.25)
+                    dialog_title = xdo("getwindowname", active).stdout.strip()
+                    xdo("key", "--clearmodifiers", "ctrl+a").check_returncode()
                     xdo("type", "--clearmodifiers", "qa-location-proof").check_returncode()
-                    xdo("key", "Return").check_returncode()
+                    xdo("key", "--clearmodifiers", "Return").check_returncode()
                     marker = nested / "qa-location-proof"
-                    deadline = time.monotonic()+8
+                    deadline = time.monotonic()+10
                     while not marker.is_dir() and time.monotonic()<deadline:
                         time.sleep(.25)
-                    assert marker.is_dir(), (f"{desktop}: native folder navigation/creation failed; "
-                                             f"window title={xdo('getwindowname', window).stdout.strip()!r}")
+                    assert marker.is_dir(), (
+                        f"{desktop}: native folder navigation/creation failed; "
+                        f"window title={xdo('getwindowname', window).stdout.strip()!r}; "
+                        f"dialog title={dialog_title!r}; "
+                        f"fixture entries={sorted(str(p.relative_to(root)) for p in root.rglob('*'))}"
+                    )
                 elif role == "editor":
                     time.sleep(.7)
                     xdo("key", "ctrl+a").check_returncode()
