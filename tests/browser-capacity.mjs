@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 const exec=promisify(execFile);
 const base='http://127.0.0.1:6080';
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-const result={test:'Shared desktop; separate browser contexts, no independent user isolation',limits:{desktopCpu:3,desktopMemoryGiB:8,maxViewers:8},desktops:[]};
+const result={test:'Shared desktop; separate browser contexts, no independent user isolation',limits:{desktopCpu:3,desktopMemoryGiB:8,maxViewers:8},desktops:[],switching:[]};
 await mkdir('capacity-results',{recursive:true});
 const browser=await chromium.launch({headless:true});
 const xbase=['exec','-u','vscode','-e','DISPLAY=:1','-e','XAUTHORITY=/home/vscode/.local/state/ubuntu-desktop/Xauthority','ubuntu-capacity'];
@@ -49,13 +49,19 @@ async function newViewer(desktop){
     await live(page);
     await page.locator('#display-mode').selectOption('fit');
     return {ctx,page,errors,startMs:Date.now()-start};
-  }catch(e){await ctx.close();throw e;}
+  }catch(e){
+    const status=await page.locator('#view-status').textContent({timeout:1500}).catch(()=>null);
+    const note=await page.locator('#viewer-note').textContent({timeout:1500}).catch(()=>null);
+    await ctx.close();
+    throw new Error(String(e.message)+'; viewer status='+JSON.stringify(status)+'; note='+JSON.stringify(note));
+  }
 }
 async function pulse(viewers){
   const before=await Promise.all(viewers.map(v=>fingerprint(v.page)));
   const started=Date.now();
   const title='Capacity fixture '+started;
-  await exec('docker',[...xbase.slice(0,1),'-d',...xbase.slice(1),'xmessage','-geometry','550x250+100+100','-title',title,'-buttons','OK:0','Disposable graphical capacity fixture'],{timeout:10000});
+  // Track and await the fixture process instead of leaving detached exec children.
+  const fixture=exec('docker',[...xbase,'xmessage','-timeout','4','-geometry','550x250+100+100','-title',title,'-buttons','OK:0','Disposable graphical capacity fixture'],{timeout:9000}).then(()=>null,e=>String(e.message));
   let window;
   const deadline=Date.now()+6000;
   try{
@@ -73,7 +79,12 @@ async function pulse(viewers){
       }
       throw new Error('Framebuffer did not change within 3 seconds');
     }));
-  }finally{if(window)await xdo('windowclose',window).catch(()=>{});await delay(300);}
+  }finally{
+    if(window)await xdo('windowclose',window).catch(()=>{});
+    const fixtureError=await fixture;
+    if(fixtureError&&fixtureError.includes('timed out'))throw new Error('Fixture process did not exit');
+    await delay(300);
+  }
 }
 async function verify(viewers,desktop){
   for(const v of viewers){
@@ -85,9 +96,36 @@ async function verify(viewers,desktop){
   if(stats.memoryPercent>=80)throw new Error('Stopped at 80% container memory ceiling');
   return stats;
 }
+async function diagnostics(label){
+  const args=['exec','-u','vscode','ubuntu-capacity','sh','-c','for f in portal.log vnc.log session.log; do echo "=== $f ==="; tail -n 80 "$HOME/.local/state/ubuntu-desktop/$f" 2>/dev/null || true; done; ps -eo pid,ppid,stat,comm'];
+  const captured=await exec('docker',args,{timeout:12000}).then(r=>r.stdout,e=>String(e.message));
+  await writeFile('capacity-results/'+label+'.txt',captured.replace(/(password|token|authorization|cookie)(\s*[:=]\s*)[^\s]+/gi,'$1$2[redacted]'));
+}
+async function freshContainer(){
+  // This runner owns only its disposable named test container.
+  await exec('docker',['rm','-f','ubuntu-capacity'],{timeout:20000});
+  await exec('docker',['run','-d','--name','ubuntu-capacity','--init','--shm-size=1g','--cpus=3','--memory=8g','--network','host','--user','vscode','-e','NOVNC_USERNAME=test','-e','NOVNC_PASSWORD=capacity-fixture-only','ubuntu-capacity','bash','-ec','/usr/local/bin/start-desktop; exec sleep infinity'],{timeout:30000});
+  const deadline=Date.now()+60000;
+  while(Date.now()<deadline){
+    try { if((await fetch(base+'/healthz',{signal:AbortSignal.timeout(3000)})).ok)return; }catch{}
+    await delay(1000);
+  }
+  throw new Error('Fresh container health check timed out');
+}
+async function switchCheck(from,to){
+  const row={from,to,passed:false};result.switching.push(row);
+  let viewer;
+  try{
+    const start=Date.now();viewer=await newViewer(to);row.elapsedMs=Date.now()-start;
+    await verify([viewer],to);row.passed=true;
+  }catch(e){row.error=String(e.message);await diagnostics('switch-'+from+'-to-'+to);}
+  finally{if(viewer)await viewer.ctx.close();await save();}
+}
 async function save(){await writeFile('capacity-results/result.json',JSON.stringify(result,null,2));console.log(JSON.stringify(result));}
 try{
-  for(const desktop of ['xfce','kde','gnome']){
+  const sequence=['xfce','kde','gnome'];
+  for(const [index,desktop] of sequence.entries()){
+    if(index>0)await freshContainer();
     const viewers=[], data={desktop,stages:[],highestPassed:0,soak:null};result.desktops.push(data);
     try{
       for(const target of [1,2,4,8]){
@@ -106,7 +144,7 @@ try{
           assert.ok(stage.p95FrameChangeMs<=2000,'Stopped at 2s visual response threshold');
           stage.passed=true;data.highestPassed=target;
         }catch(e){
-          stage.error=String(e.message);while(viewers.length>data.highestPassed)await viewers.pop().ctx.close();
+          stage.error=String(e.message);await diagnostics(desktop+'-tier-'+target);while(viewers.length>data.highestPassed)await viewers.pop().ctx.close();
           break;
         }finally{await save();}
       }
@@ -132,12 +170,15 @@ try{
           soak.p95FrameChangeMs=percentile(soak.frameChangeMs,.95);
           assert.ok(soak.p95FrameChangeMs<=2000);
           soak.passed=true;
-        }catch(e){soak.error=String(e.message);}
+        }catch(e){soak.error=String(e.message);await diagnostics(desktop+'-soak');}
       }
     }finally{
       for(const viewer of viewers)await viewer.ctx.close();
       await save();
     }
+    // Test transition immediately after the loaded session, without a reset.
+    if(data.highestPassed>0)await switchCheck(desktop,sequence[(index+1)%sequence.length]);
   }
+  assert.ok(result.switching.length===3&&result.switching.every(x=>x.passed),'Post-soak switching failed: inspect diagnostics');
   assert.ok(result.desktops.every(x=>x.highestPassed===8&&x.soak?.passed),'One or more tiers/soaks failed: inspect report');
 }finally{await browser.close();await save();}
