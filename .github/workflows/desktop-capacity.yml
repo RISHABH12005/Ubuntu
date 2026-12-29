@@ -1,0 +1,48 @@
+name: Ubuntu desktop bounded capacity test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build desktop test image
+        run: docker build -t ubuntu-capacity .devcontainer
+      - name: Start isolated, resource-capped desktop container
+        run: |
+          docker run -d --name ubuntu-capacity --init --shm-size=1g --cpus=3 --memory=8g --network host --user vscode \
+            -e NOVNC_USERNAME=test -e NOVNC_PASSWORD=capacity-fixture-only ubuntu-capacity bash -ec '
+              /usr/local/bin/start-desktop
+              exec sleep infinity
+            '
+          for i in {1..60}; do
+            curl -fs http://127.0.0.1:6080/healthz && exit 0
+            sleep 1
+          done
+          exit 1
+      - name: Install locked browser runner
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install playwright install --with-deps chromium
+      - name: Record runner and container resources
+        run: |
+          mkdir -p capacity-results
+          { nproc; free -h; df -h .; docker inspect --format 'CPUs={{.HostConfig.NanoCpus}} Memory={{.HostConfig.Memory}}' ubuntu-capacity; docker exec ubuntu-capacity cat /etc/os-release; } | tee capacity-results/environment.txt
+          docker exec ubuntu-capacity command -v xmessage
+      - name: Verify real desktop viewer capacity and endurance
+        run: node tests/browser-capacity.mjs
+      - name: Save measurements
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: capacity-results
+          path: capacity-results/
+          if-no-files-found: ignore
+      - name: Clean up isolated container
+        if: always()
+        run: docker rm -f ubuntu-capacity || true
