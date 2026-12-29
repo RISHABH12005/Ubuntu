@@ -53,7 +53,8 @@ async function newViewer(desktop){
 }
 async function pulse(viewers){
   const before=await Promise.all(viewers.map(v=>fingerprint(v.page)));
-  const title='Capacity fixture '+Date.now();
+  const started=Date.now();
+  const title='Capacity fixture '+started;
   await exec('docker',[...xbase.slice(0,1),'-d',...xbase.slice(1),'xmessage','-geometry','550x250+100+100','-title',title,'-buttons','OK:0','Disposable graphical capacity fixture'],{timeout:10000});
   let window;
   const deadline=Date.now()+6000;
@@ -64,7 +65,6 @@ async function pulse(viewers){
     }
     assert.ok(window,'Fixture window did not open');
     await xdo('windowactivate','--sync',window);
-    const started=Date.now();
     return await Promise.all(viewers.map(async(v,i)=>{
       const end=started+3000;
       while(Date.now()<end){

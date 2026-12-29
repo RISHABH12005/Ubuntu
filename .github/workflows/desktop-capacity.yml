@@ -33,7 +33,7 @@ jobs:
         run: |
           mkdir -p capacity-results
           { nproc; free -h; df -h .; docker inspect --format 'CPUs={{.HostConfig.NanoCpus}} Memory={{.HostConfig.Memory}}' ubuntu-capacity; docker exec ubuntu-capacity cat /etc/os-release; } | tee capacity-results/environment.txt
-          docker exec ubuntu-capacity command -v xmessage
+          docker exec ubuntu-capacity sh -ec 'command -v xmessage'
       - name: Verify real desktop viewer capacity and endurance
         run: node tests/browser-capacity.mjs
       - name: Save measurements
