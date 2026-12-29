@@ -1,8 +1,11 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+const exec = promisify(execFile);
 
-const browser = await chromium.launch({headless: true});
+const browser = await chromium.launch({headless: false});
 const context = await browser.newContext({
   viewport: {width: 1440, height: 960},
   httpCredentials: {username: 'test', password: 'smoke-test-only'},
@@ -14,6 +17,37 @@ const timings = [];
 page.on('pageerror', error => errors.push(error.message));
 page.on('dialog', dialog => dialog.accept());
 await mkdir('desktop-screenshots', {recursive: true});
+// These applications run only inside the disposable CI container.
+const visualApps = {
+  kde: [['files','dolphin','dolphin'],['settings','systemsettings','systemsettings|systemsettings5']],
+  gnome: [['files','nautilus','nautilus|org.gnome.Nautilus'],['settings','gnome-control-center','gnome-control-center|org.gnome.Settings']],
+  xfce: [['files','thunar','thunar'],['settings','xfce4-settings-manager','xfce4-settings-manager|Xfce4-settings-manager']],
+};
+async function captureNativeApps(desktop,page) {
+  const userHome='/home/vscode';
+  const desktopName={kde:'KDE',gnome:'ubuntu:GNOME',xfce:'XFCE'}[desktop];
+  const base=['exec','-u','vscode','-e','DISPLAY=:1','-e','XAUTHORITY='+userHome+'/.local/state/ubuntu-desktop/Xauthority','-e','XDG_RUNTIME_DIR='+userHome+'/.local/state/ubuntu-desktop/runtime','-e','XDG_CURRENT_DESKTOP='+desktopName,'-e','XDG_SESSION_TYPE=x11','ubuntu-smoke'];
+  const xdo=async(...args)=>(await exec('docker',[...base,'xdotool',...args],{timeout:10000})).stdout.trim();
+  for(const [role,app,cls] of visualApps[desktop]){
+    let window;
+    try{
+      await exec('docker',[...base.slice(0,1),'-d',...base.slice(1),'dbus-run-session','--',app],{timeout:10000});
+      const deadline=Date.now()+35000;
+      while(Date.now()<deadline&&!window){
+        try{window=(await xdo('search','--onlyvisible','--class',cls)).split('\n').filter(Boolean).at(-1);}catch{}
+        if(!window)await new Promise(resolve=>setTimeout(resolve,300));
+      }
+      assert.ok(window, desktop+' '+role+' did not open for visual check');
+      await xdo('windowactivate','--sync',window);
+      await xdo('windowsize',window,'900','650');
+      await xdo('windowmove',window,'90','80');
+      await page.waitForTimeout(1200);
+      await page.screenshot({path:'desktop-screenshots/'+desktop+'-'+role+'.png'});
+      console.log(desktop+': captured real native '+role+' screen');
+    }finally{if(window){try{await xdo('windowclose',window);}catch{}}}
+  }
+}
+
 
 try {
   await page.goto('http://127.0.0.1:6080/');
@@ -57,15 +91,45 @@ try {
     assert.equal(await page.locator('#view-status').textContent(), 'Connected');
     assert.equal(await page.evaluate(async () => (await (await fetch('/api/status')).json()).desktop), desktop);
     await page.screenshot({path:`desktop-screenshots/${desktop}.png`});
+    await captureNativeApps(desktop,page);
     await canvas.click({position:{x: 150, y: 150}});
     await page.keyboard.press('Escape');
+
+    // Fullscreen and toolbar states must not interrupt the remote session.
+    const fullscreenStart=Date.now();
+    await page.locator('#fullscreen').click();
+    await page.waitForFunction(()=>document.fullscreenElement===document.querySelector('#viewer'),null,{timeout:10000});
+    await page.getByRole('button',{name:'Exit fullscreen'}).waitFor();
+    await page.locator('#hide-bar').click();
+    await page.locator('#reveal').waitFor({state:'visible'});
+    assert.equal(await page.locator('#bar').isVisible(),false);
+    await page.locator('#reveal').click();
+    await page.locator('#bar').waitFor({state:'visible'});
+    await page.locator('#fullscreen').click();
+    await page.waitForFunction(()=>document.fullscreenElement===null,null,{timeout:10000});
+    await page.locator('#view-status').filter({hasText:/^Connected$/}).waitFor();
+    const fullscreenMs=Date.now()-fullscreenStart;
+    // Reflow at a narrower viewport, test actual-size and fit display controls.
+    await page.setViewportSize({width:900,height:650});
+    await page.locator('#display-mode').selectOption('fit');
+    await page.locator('#screen canvas').first().waitFor({state:'visible'});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await page.screenshot({path:'desktop-screenshots/'+desktop+'-compact.png'});
+    await page.locator('#display-mode').selectOption('native');
+    await page.locator('#display-mode').selectOption('auto');
+    await page.setViewportSize({width:1440,height:960});
+
+    // The direct back button must safely exit fullscreen too.
+    await page.locator('#fullscreen').click();
+    await page.waitForFunction(()=>document.fullscreenElement===document.querySelector('#viewer'),null,{timeout:10000});
     await page.locator('#back').click();
+    await page.waitForFunction(()=>document.fullscreenElement===null && document.querySelector('#viewer').hidden,null,{timeout:10000});
     const reconnectStart=Date.now();
     await page.locator(`[data-desktop="${desktop}"]`).click();
     await page.locator('#view-status').filter({hasText:/^Connected$/}).waitFor({timeout:30000});
-    timings.push({desktop,renderMs,reconnectMs:Date.now()-reconnectStart});
+    timings.push({desktop,renderMs,fullscreenMs,reconnectMs:Date.now()-reconnectStart});
     await page.locator('#back').click();
-    console.log(`${desktop}: browser rendered real pixels, input sent, reconnect successful`);
+    console.log(`${desktop}: browser rendered real pixels, input sent, fullscreen/hide/reconnect/viewport checks successful`);
     } catch (error) {
       failures.push(`${desktop}: ${error.message}`);
       await page.screenshot({path:`desktop-screenshots/${desktop}-failure.png`});

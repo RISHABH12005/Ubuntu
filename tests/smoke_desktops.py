@@ -75,6 +75,96 @@ def native_terminal_test(desktop):
             process.wait()
 
 
+def native_application_test(desktop):
+    """Exercise real native file manager, Settings and editor in a disposable session."""
+    home = Path.home()
+    env = os.environ.copy()
+    env.update(DISPLAY=":1",
+               XAUTHORITY=str(home / ".local/state/ubuntu-desktop/Xauthority"),
+               XDG_RUNTIME_DIR=str(home / ".local/state/ubuntu-desktop/runtime"),
+               XDG_CURRENT_DESKTOP={"kde": "KDE", "gnome": "ubuntu:GNOME", "xfce": "XFCE"}[desktop],
+               XDG_SESSION_TYPE="x11")
+    for key in ("DBUS_SESSION_BUS_ADDRESS", "SESSION_MANAGER", "WAYLAND_DISPLAY"):
+        env.pop(key, None)
+    applications = {
+        "kde": (("files", ["dolphin"], "dolphin"),
+                ("settings", ["systemsettings"], "systemsettings|systemsettings5"),
+                ("editor", ["kate"], "kate")),
+        "gnome": (("files", ["nautilus", "--new-window"], "nautilus|org.gnome.Nautilus"),
+                  ("settings", ["gnome-control-center"], "gnome-control-center|org.gnome.Settings"),
+                  ("editor", ["gnome-text-editor"], "gnome-text-editor|org.gnome.TextEditor")),
+        "xfce": (("files", ["thunar"], "thunar"),
+                 ("settings", ["xfce4-settings-manager"], "xfce4-settings-manager|Xfce4-settings-manager"),
+                 ("editor", ["mousepad"], "mousepad|Mousepad")),
+    }
+    def xdo(*args):
+        return subprocess.run(["xdotool", *args], env=env, capture_output=True, text=True, timeout=8)
+    def windows(cls):
+        return set(xdo("search", "--onlyvisible", "--class", cls).stdout.split())
+    with tempfile.TemporaryDirectory(prefix="desktop-ui-") as temp:
+        root = Path(temp)
+        nested = root / "nested-folder"
+        nested.mkdir()
+        fixture = root / "sample.txt"
+        fixture.write_text("before")
+        for role, command, cls in applications[desktop]:
+            before = windows(cls)
+            args = command + ([temp] if role=="files" else [str(fixture)] if role=="editor" else [])
+            start = time.monotonic()
+            process = subprocess.Popen(["dbus-run-session", "--", *args], env=env,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            window = None
+            try:
+                deadline = start + 35
+                while time.monotonic() < deadline:
+                    fresh = windows(cls) - before
+                    if fresh:
+                        window = next(iter(fresh))
+                        break
+                    time.sleep(.25)
+                assert window, f"{desktop}: {role} native window did not open"
+                xdo("windowactivate", "--sync", window).check_returncode()
+                xdo("windowsize", window, "800", "560").check_returncode()
+                xdo("windowmove", window, "40", "70").check_returncode()
+                time.sleep(.6)
+                shape = dict(line.split("=", 1) for line in xdo("getwindowgeometry", "--shell", window).stdout.splitlines() if "=" in line)
+                assert int(shape.get("WIDTH",0))>=240 and int(shape.get("HEIGHT",0))>=180, (desktop, role, shape)
+                if role == "files":
+                    xdo("key", "ctrl+l").check_returncode()
+                    time.sleep(.25)
+                    xdo("type", "--clearmodifiers", str(nested)).check_returncode()
+                    xdo("key", "Return").check_returncode()
+                    deadline = time.monotonic()+8
+                    while "nested-folder" not in xdo("getwindowname", window).stdout and time.monotonic()<deadline:
+                        time.sleep(.25)
+                    assert "nested-folder" in xdo("getwindowname", window).stdout, f"{desktop}: file navigation failed"
+                elif role == "editor":
+                    time.sleep(.7)
+                    xdo("key", "ctrl+a").check_returncode()
+                    xdo("type", "--clearmodifiers", "native-editor-verified").check_returncode()
+                    xdo("key", "ctrl+s").check_returncode()
+                    deadline = time.monotonic()+8
+                    while "native-editor-verified" not in fixture.read_text() and time.monotonic()<deadline:
+                        time.sleep(.2)
+                    assert "native-editor-verified" in fixture.read_text(), f"{desktop}: editor save failed"
+                else:
+                    assert role == "settings"
+                    xdo("key", "Tab").check_returncode()
+                print(f"{desktop}: native {role} opened, resized and interacted in {round((time.monotonic()-start)*1000)} ms", flush=True)
+            finally:
+                if window:
+                    xdo("windowclose", window)
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait()
+
+
 async def main():
     release = dict(line.split('=', 1) for line in Path('/etc/os-release').read_text().splitlines() if '=' in line and not line.startswith('#'))
     release = {key: value.strip('"') for key, value in release.items()}
@@ -98,6 +188,7 @@ async def main():
                 assert (await response.json())["desktop"] == desktop, f"{desktop}: desktop exited after connection"
             print(desktop, "window manager and VNC handshake OK", flush=True)
             await asyncio.to_thread(native_terminal_test, desktop)
+            await asyncio.to_thread(native_application_test, desktop)
 
 
 asyncio.run(main())

@@ -42,6 +42,26 @@ class CredentialTests(unittest.TestCase):
             self.assertEqual(portal.credentials(), "Basic " + base64.b64encode(b"demo:demo-only").decode())
 
 
+class SecurityTests(unittest.TestCase):
+    def test_gui_environment_excludes_service_and_api_secrets(self):
+        env = {"HOME": "/home/vscode", "DISPLAY": ":1", "NOVNC_PASSWORD": "example",
+               "GITHUB_TOKEN": "example", "OPENAI_API_KEY": "example", "APP_SECRET": "example",
+               "SSH_AUTH_SOCK": "/tmp/agent", "LANG": "C.UTF-8"}
+        self.assertEqual(portal.gui_environment(env), {"HOME": "/home/vscode", "DISPLAY": ":1", "LANG": "C.UTF-8"})
+
+    def test_credentials_symlink_rejected_without_reading_target(self):
+        with tempfile.TemporaryDirectory() as home:
+            path = Path(home) / ".vnc/websockify-auth"
+            path.parent.mkdir()
+            target = Path(home) / "sentinel"
+            target.write_text("do-not-read-or-write")
+            path.symlink_to(target)
+            with patch.dict(os.environ, {"HOME": home}, clear=True), patch.object(portal, "STATE", Path(home) / "state"):
+                with self.assertRaises(OSError):
+                    portal.credentials()
+            self.assertEqual(target.read_text(), "do-not-read-or-write")
+
+
 class FakeSession:
     desktop = None
 
@@ -75,6 +95,15 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
         for name in ("KDE Plasma", "GNOME", "Xfce", "24.04 LTS"):
             self.assertIn(name, page)
         self.assertNotIn("__CSRF__", page)
+        self.assertNotIn("__NONCE__", page)
+        self.assertIn("script-src 'self' 'nonce-", response.headers["Content-Security-Policy"])
+        self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+        self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.assertTrue(response.cookies["desktop_auth"]["httponly"])
+        self.assertEqual(response.cookies["desktop_auth"]["samesite"], "Strict")
+        self.assertIn('id="hide-bar"', page)
+        self.assertIn('id="reveal"', page)
 
     async def test_all_desktop_choices_and_csrf(self):
         self.assertEqual((await self.client.post("/api/launch/kde", headers=self.auth)).status, 403)
@@ -85,6 +114,14 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await response.json(), {"desktop": desktop})
             response = await self.client.get("/api/status", headers=self.auth)
             self.assertEqual(await response.json(), {"desktop": desktop})
+
+    async def test_cross_origin_launch_and_websocket_rejected(self):
+        headers = dict(self.auth, **{"X-Desktop-CSRF": portal.CSRF, "Origin": "https://unrelated.invalid"})
+        self.assertEqual((await self.client.post("/api/launch/kde", headers=headers)).status, 403)
+        self.assertIsNone(self.session.desktop)
+        self.session.desktop = "xfce"
+        response = await self.client.get(f"/ws?desktop=xfce&token={portal.CSRF}", headers=headers)
+        self.assertEqual(response.status, 403)
 
     async def test_websocket_binary_relay(self):
         async def fake_vnc(reader, writer):

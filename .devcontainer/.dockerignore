@@ -1,0 +1,8 @@
+*
+!Dockerfile
+!configure-desktop-defaults.py
+!start-desktop
+!desktop-login
+!desktop-session
+!desktop-portal.py
+!portal.html

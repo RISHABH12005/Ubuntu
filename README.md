@@ -21,10 +21,10 @@ All three desktop environments run on the same Ubuntu 24.04 LTS container.
 
 ## Features
 
-- Responsive one-click desktop cards with recognizable Ubuntu and desktop logos, keyboard focus, reduced-motion support and animated Ubuntu watermark
-- GNOME Yaru appearance, Xubuntu Xfce defaults and Plasma launcher pins for installed apps only
+- Professional Ubuntu workspace chooser with whole-card launch controls, real desktop logos and reduced-motion support
+- Native Yaru / Greybird / Breeze appearance, clearer panel defaults, fonts and installed desktop app launchers
 - Switch between KDE Plasma, GNOME and Xfce
-- Fullscreen graphical desktop using noVNC
+- Responsive noVNC viewer with Adaptive, Fit display and Actual size modes, fullscreen and hide/show toolbar
 - Firefox installed from Mozilla's signed APT repository
 - Private port forwarding and password-protected access
 - Ubuntu version verification and security updates
@@ -62,7 +62,7 @@ The output follows the format `username:password`. Enter those credentials at th
 
 Choose **KDE Plasma**, **GNOME**, or **Xfce** from the portal. Wait for the desktop to load.
 
-Use **Fullscreen** to expand the desktop, or **Choose desktop** to return to the selection page.
+Use **Fullscreen** to expand the desktop, **Hide toolbar** for an immersive workspace, or **Choose desktop** to return to the selection page. Select **Show toolbar** (or Alt+Shift+H) to reveal the controls. Adaptive mode adjusts the remote desktop on larger windows; Fit display keeps the remote size and scales it; Actual size avoids scaling. The back action disconnects the viewer, not the running desktop.
 
 > [!IMPORTANT]
 > Save your work before switching desktop environments. Switching closes the previous graphical session; selecting the same desktop reconnects to it.
@@ -83,11 +83,11 @@ The container build verifies Ubuntu `VERSION_ID=24.04` and `VERSION_CODENAME=nob
 
 ## Automated maintenance
 
-Every Sunday the Desktop Smoke Test rebuilds the image from a fresh Ubuntu 24.04 base with current package updates, records the installed Ubuntu and KDE Plasma/GNOME/Xfce versions, and verifies all three real desktops including authenticated direct links and browser reconnects. See the [Actions results](https://github.com/RISHABH12005/Ubuntu/actions/workflows/desktop-smoke.yml) and the version-report artifact. Checks also record browser render and reconnect timing and verify native terminal startup and real keyboard input. CI measurements are not guarantees of real-world network latency. Failed tests block adoption of a changed image. Rebuild your own Codespace after reviewing successful results; running sessions are not silently upgraded or interrupted.
+Every Sunday the Desktop Smoke Test rebuilds the image from a fresh Ubuntu 24.04 base with current package updates, records the installed Ubuntu and KDE Plasma/GNOME/Xfce versions, and verifies all three real desktops including authenticated direct links and browser reconnects. See the [Actions results](https://github.com/RISHABH12005/Ubuntu/actions/workflows/desktop-smoke.yml) and the version-report artifact. Checks also record browser render and reconnect timing and verify native terminal startup and real keyboard input. CI measurements are not guarantees of real-world network latency. CI actions and browser-test dependencies are pinned, and the CodeQL workflow scans Python and JavaScript; the Firefox repository signing key fingerprint is verified against Mozilla's published documentation. Native application and viewer checks include file browsing, settings, editing, resizing, fullscreen and toolbar transitions. Failed tests block adoption of a changed image. Rebuild your own Codespace after reviewing successful results; running sessions are not silently upgraded or interrupted.
 
 ## Security
 
-Keep port **6080 private** and never publicly forward port **5901**. The portal binds to the loopback interface and requires HTTP Basic authentication.
+Keep port **6080 private** and never publicly forward port **5901**. The portal and VNC bind to loopback, with GitHub private-port authentication plus portal HTTP Basic authentication. The portal rejects cross-origin launch/WebSocket requests, requires a CSRF token, sends restrictive browser headers, and avoids inheriting API tokens/passwords in GUI subprocesses. The protected credential file must be an owned, private regular file. The GUI is not a separate security sandbox: applications run as the Codespace user and can access that user's files. Never open untrusted files or code and do not expose forwarded ports.
 
 To configure your own persistent credentials, create these [Codespaces secrets](https://github.com/settings/codespaces):
 
@@ -147,7 +147,7 @@ Stop and restart the Codespace if the portal needs restarting. Stop your Codespa
 
 ## Limitations
 
-Codespaces runs a container rather than a full Ubuntu virtual machine. It shares the host kernel and does not provide a conventional systemd login manager. GNOME Shell runs with a session D-Bus and settings daemons; some hardware-dependent controls, login/logout functionality and system services are unavailable.
+Codespaces runs a container rather than a full Ubuntu virtual machine. It shares the host kernel and does not provide a conventional systemd login manager. GNOME Shell runs with a session D-Bus and settings daemons; some hardware-dependent controls, login/logout functionality and system services are unavailable. Existing user theme or panel customizations may override fresh-image defaults. Network latency and software-rendered graphics still limit responsiveness; the portal is not a replacement for a physical Ubuntu workstation.
 
 ## Logo attribution
 

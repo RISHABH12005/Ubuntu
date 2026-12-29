@@ -7,7 +7,9 @@ import re
 import secrets
 import signal
 import string
+import stat
 import subprocess
+from urllib.parse import urlsplit
 from aiohttp import web, WSMsgType
 
 ROOT = Path(__file__).resolve().parent
@@ -28,22 +30,71 @@ def short_code():
 
 def credentials():
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if STATE.is_symlink():
+        raise ValueError("Desktop state directory must not be a symbolic link")
     path = Path.home() / ".vnc/websockify-auth"
     path.parent.mkdir(mode=0o700, exist_ok=True)
+    if path.parent.is_symlink():
+        raise ValueError("VNC config directory must not be a symbolic link")
     user, password = os.getenv("NOVNC_USERNAME"), os.getenv("NOVNC_PASSWORD")
     if user is not None or password is not None:
         if not user or not password or ":" in user or any(c in user + password for c in "\r\n"):
             raise ValueError("Set both valid NOVNC_USERNAME and NOVNC_PASSWORD secrets")
         value = f"{user}:{password}"
-    elif path.exists():
-        value = path.read_text().strip()
+    elif path.exists() or path.is_symlink():
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(fd) as file:
+            info = os.fstat(file.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or info.st_nlink != 1 or info.st_mode & 0o077):
+                raise ValueError("Desktop credentials must be a private regular file")
+            value = file.read(4096).strip()
+        if ":" not in value or any(c in value for c in "\r\n"):
+            raise ValueError("Invalid desktop credential file")
     else:
         value = short_code() + ":" + short_code()
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as file:
+        info = os.fstat(file.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+            raise ValueError("Desktop credentials must be a private regular file")
         os.fchmod(file.fileno(), 0o600)
+        os.ftruncate(file.fileno(), 0)
         file.write(value + "\n")
     return "Basic " + base64.b64encode(value.encode()).decode()
+
+
+def gui_environment(source):
+    """Pass normal session settings, not inherited service/API credentials."""
+    denied = {"DBUS_SESSION_BUS_ADDRESS", "SESSION_MANAGER", "WAYLAND_DISPLAY",
+              "NOVNC_USERNAME", "NOVNC_PASSWORD", "GH_TOKEN", "GITHUB_TOKEN",
+              "GITHUB_PAT", "AUTHORIZATION", "SSH_AUTH_SOCK"}
+    suffixes = ("_TOKEN", "_SECRET", "_PASSWORD", "_API_KEY", "_PRIVATE_KEY")
+    return {key: value for key, value in source.items()
+            if key.upper() not in denied and not key.upper().endswith(suffixes)}
+
+
+def allowed_hosts(request):
+    hosts = {request.host.lower()}
+    codespace = os.getenv("CODESPACE_NAME")
+    domain = os.getenv("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN", "app.github.dev")
+    if codespace:
+        hosts.add(f"{codespace}-6080.{domain}".lower())
+    return {host for host in hosts if re.fullmatch(r"[a-z0-9.-]+(?::[0-9]+)?", host)}
+
+
+def same_origin(request):
+    origin = request.headers.get("Origin")
+    if not origin:
+        # Non-browser clients still require the normal authentication and CSRF token.
+        return True
+    try:
+        url = urlsplit(origin)
+        return (url.scheme in {"http", "https"} and not url.username and not url.password
+                and not url.path and not url.query and not url.fragment
+                and url.netloc.lower() in allowed_hosts(request))
+    except ValueError:
+        return False
 
 
 class Session:
@@ -75,13 +126,20 @@ class Session:
             if self.desktop == desktop and self.active():
                 return
             await self.stop()
-            env = os.environ.copy()
-            for key in ("DBUS_SESSION_BUS_ADDRESS", "SESSION_MANAGER", "WAYLAND_DISPLAY", "NOVNC_USERNAME", "NOVNC_PASSWORD"):
-                env.pop(key, None)
+            env = gui_environment(os.environ)
             runtime = STATE / "runtime"
             runtime.mkdir(mode=0o700, exist_ok=True)
+            if runtime.is_symlink():
+                raise RuntimeError("Desktop runtime path must not be a symbolic link")
             auth = STATE / "Xauthority"
-            auth.touch(mode=0o600)
+            fd = os.open(auth, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            try:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+                    raise RuntimeError("Xauthority must be a private regular file")
+                os.fchmod(fd, 0o600)
+            finally:
+                os.close(fd)
             env.update(DISPLAY=":1", XAUTHORITY=str(auth), XDG_RUNTIME_DIR=str(runtime))
             # Never remove X locks or kill processes owned by other applications.
             try:
@@ -133,18 +191,36 @@ def make_app(session, expected_auth, novnc_dir=ROOT / "novnc"):
         header = request.headers.get("Authorization", "")
         cookie = request.cookies.get("desktop_auth", "")
         if not (secrets.compare_digest(header.encode(), expected_auth.encode()) or secrets.compare_digest(cookie.encode(), COOKIE.encode())):
-            return web.Response(status=401, headers={"WWW-Authenticate": 'Basic realm="Ubuntu Desktop"', "Cache-Control": "no-store"}, text="Desktop authentication required.")
-        response = await handler(request)
+            return web.Response(status=401, headers={"WWW-Authenticate": 'Basic realm="Ubuntu Desktop"', "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer"}, text="Desktop authentication required.")
+        try:
+            response = await handler(request)
+        except web.HTTPException as error:
+            error.headers["Cache-Control"] = "no-store"
+            error.headers["X-Content-Type-Options"] = "nosniff"
+            error.headers["X-Frame-Options"] = "DENY"
+            error.headers["Referrer-Policy"] = "no-referrer"
+            raise
         if not response.prepared:
             response.headers["Cache-Control"] = "no-store"
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
             if request.path == "/":
                 response.set_cookie("desktop_auth", COOKIE, httponly=True, secure=bool(os.getenv("CODESPACE_NAME")), samesite="Strict")
         return response
 
     async def index(request):
-        return web.Response(text=(ROOT / "portal.html").read_text().replace("__CSRF__", CSRF), content_type="text/html")
+        nonce = secrets.token_urlsafe(24)
+        hosts = allowed_hosts(request)
+        websocket_sources = " ".join(f"{scheme}://{host}" for host in sorted(hosts)
+                                     for scheme in ("ws", "wss"))
+        policy = (f"default-src 'self'; script-src 'self' 'nonce-{nonce}'; "
+                  "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+                  f"connect-src 'self' {websocket_sources}; "
+                  "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+        page = (ROOT / "portal.html").read_text().replace("__CSRF__", CSRF).replace("__NONCE__", nonce)
+        return web.Response(text=page, content_type="text/html", headers={"Content-Security-Policy": policy})
 
     async def health(request):
         return web.Response(text="ok")
@@ -153,7 +229,7 @@ def make_app(session, expected_auth, novnc_dir=ROOT / "novnc"):
         return web.json_response({"desktop": session.desktop if session.active() else None})
 
     async def launch(request):
-        if not secrets.compare_digest(request.headers.get("X-Desktop-CSRF", ""), CSRF):
+        if not same_origin(request) or not secrets.compare_digest(request.headers.get("X-Desktop-CSRF", ""), CSRF):
             raise web.HTTPForbidden()
         desktop = request.match_info["desktop"]
         if desktop not in DESKTOPS:
@@ -161,11 +237,12 @@ def make_app(session, expected_auth, novnc_dir=ROOT / "novnc"):
         try:
             await session.start(desktop)
         except Exception as error:
-            return web.json_response({"error": str(error)}, status=503)
+            print("Desktop launch failed:", type(error).__name__, flush=True)
+            return web.json_response({"error": "Desktop launch failed. See the Codespaces terminal logs."}, status=503)
         return web.json_response({"desktop": desktop})
 
     async def websocket(request):
-        if not secrets.compare_digest(request.query.get("token", ""), CSRF):
+        if not same_origin(request) or not secrets.compare_digest(request.query.get("token", ""), CSRF):
             raise web.HTTPForbidden()
         if not session.active() or request.query.get("desktop") != session.desktop:
             raise web.HTTPConflict()

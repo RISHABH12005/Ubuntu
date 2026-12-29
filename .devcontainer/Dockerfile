@@ -5,18 +5,19 @@ RUN apt-get update \
     && apt-get upgrade -y \
     && . /etc/os-release && test "$ID" = ubuntu && test "$VERSION_ID" = "24.04" && test "$VERSION_CODENAME" = noble \
     && apt-get install -y --no-install-recommends \
-        ca-certificates curl dbus dbus-x11 python3-aiohttp \
+        ca-certificates curl gnupg dbus dbus-x11 python3-aiohttp xdg-utils desktop-file-utils shared-mime-info gvfs gvfs-backends \
         tigervnc-standalone-server novnc xauth x11-utils x11-xserver-utils xdotool \
-        libgl1-mesa-dri mesa-utils fonts-dejavu fonts-liberation fonts-ubuntu \
+        libgl1-mesa-dri mesa-utils fonts-dejavu fonts-liberation fonts-ubuntu fonts-noto-core fonts-noto-mono \
         ubuntu-session gnome-shell gnome-settings-daemon gnome-control-center \
-        gnome-terminal nautilus gnome-themes-extra yaru-theme-gtk yaru-theme-icon \
+        gnome-terminal nautilus gnome-text-editor gnome-calculator eog file-roller gnome-themes-extra yaru-theme-gtk yaru-theme-icon \
         ubuntu-settings ubuntu-wallpapers adwaita-icon-theme dconf-cli \
         gnome-shell-extension-ubuntu-dock gnome-shell-extension-appindicator gnome-shell-extension-desktop-icons-ng \
-        kde-plasma-desktop kwin-x11 konsole dolphin breeze breeze-icon-theme systemsettings \
-        xfce4 xfce4-terminal xfce4-goodies \
+        kde-plasma-desktop kwin-x11 konsole dolphin breeze breeze-icon-theme systemsettings kate gwenview ark kcalc \
+        xfce4 xfce4-terminal xfce4-goodies mousepad ristretto xarchiver tumbler thunar-archive-plugin gtk2-engines-murrine gtk2-engines-pixbuf \
         xubuntu-default-settings xubuntu-artwork greybird-gtk-theme elementary-xfce-icon-theme \
     && install -d -m 0755 /etc/apt/keyrings \
     && curl -fsSL https://packages.mozilla.org/apt/repo-signing-key.gpg -o /etc/apt/keyrings/packages.mozilla.org.asc \
+    && test "$(gpg --batch --show-keys --with-colons /etc/apt/keyrings/packages.mozilla.org.asc | awk -F: '$1=="pub"{p=1;next}p&&$1=="fpr"{print $10;p=0}')" = '35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3' \
     && echo 'deb [signed-by=/etc/apt/keyrings/packages.mozilla.org.asc] https://packages.mozilla.org/apt mozilla main' > /etc/apt/sources.list.d/mozilla.list \
     && printf 'Package: firefox*\nPin: origin packages.mozilla.org\nPin-Priority: 1000\n' > /etc/apt/preferences.d/mozilla \
     && apt-get update && apt-get install -y --no-install-recommends firefox \

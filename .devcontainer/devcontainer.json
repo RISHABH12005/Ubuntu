@@ -1,10 +1,22 @@
 {
   "name": "Ubuntu 24.04 LTS – Desktop Portal",
-  "build": { "dockerfile": "Dockerfile" },
-  "forwardPorts": [6080],
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "forwardPorts": [
+    6080
+  ],
   "portsAttributes": {
-    "6080": { "label": "Ubuntu Desktop Portal", "onAutoForward": "openBrowser" },
-    "5901": { "onAutoForward": "ignore" }
+    "5901": {
+      "onAutoForward": "ignore"
+    },
+    "6080": {
+      "label": "Ubuntu Desktop Portal",
+      "onAutoForward": "openBrowser"
+    }
+  },
+  "otherPortsAttributes": {
+    "onAutoForward": "ignore"
   },
   "postStartCommand": "/usr/local/bin/start-desktop",
   "remoteUser": "vscode"

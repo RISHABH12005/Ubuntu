@@ -4,6 +4,8 @@ on:
     paths:
       - '.devcontainer/**'
       - 'tests/**'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/desktop-smoke.yml'
   pull_request:
   workflow_dispatch:
@@ -17,13 +19,15 @@ permissions:
 jobs:
   desktop:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Unit test portal
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-aiohttp
+          sudo apt-get install -y python3-aiohttp xvfb xauth
           /usr/bin/python3 -m unittest discover -s tests -v
       - name: Build updated Ubuntu 24.04 LTS desktop image
         run: docker build --pull --no-cache -t ubuntu-desktop .devcontainer
@@ -51,14 +55,15 @@ jobs:
       - name: Install browser test runner
         if: always() && steps.container.outcome == 'success'
         run: |
-          npm install --no-save --no-package-lock playwright
-          npx playwright install --with-deps chromium
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm audit --audit-level=high
+          npx --no-install playwright install --with-deps chromium
       - name: Open and verify each desktop in Chromium
         if: always() && steps.container.outcome == 'success'
-        run: node tests/browser-smoke.mjs
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" node tests/browser-smoke.mjs
       - name: Upload rendered desktop screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ubuntu-desktop-screenshots
           path: desktop-screenshots/
