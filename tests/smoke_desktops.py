@@ -158,6 +158,23 @@ def native_application_test(desktop):
                             break
                         time.sleep(.25)
                     dialog_title = xdo("getwindowname", active).stdout.strip()
+                    if desktop == "kde" and active == window:
+                        # Dolphin's file-pane shortcut may not be registered in
+                        # this minimal desktop session. Use its native File >
+                        # Create New > Folder menu, with a real on-disk assertion.
+                        xdo("key", "--clearmodifiers", "ctrl+m").check_returncode()
+                        time.sleep(.3)
+                        xdo("key", "--clearmodifiers", "alt+f").check_returncode()
+                        time.sleep(.25)
+                        xdo("key", "Home", "Right", "Home", "Return").check_returncode()
+                        deadline = time.monotonic()+5
+                        while time.monotonic() < deadline:
+                            active = xdo("getactivewindow").stdout.strip() or window
+                            if active != window:
+                                break
+                            time.sleep(.2)
+                        dialog_title = xdo("getwindowname", active).stdout.strip()
+                        print(f"{desktop}: native create menu dialog={dialog_title!r}", flush=True)
                     xdo("key", "--clearmodifiers", "ctrl+a").check_returncode()
                     xdo("type", "--clearmodifiers", "qa-location-proof").check_returncode()
                     xdo("key", "--clearmodifiers", "Return").check_returncode()
@@ -210,6 +227,7 @@ async def main():
             assert "24.04 LTS" in text
         async with client.get(BASE + "/novnc/core/rfb.js") as response:
             response.raise_for_status()
+        failures = []
         for desktop in ("xfce", "kde", "gnome"):
             async with client.post(BASE + "/api/launch/" + desktop, headers={"X-Desktop-CSRF": token}) as response:
                 assert response.status == 200, (desktop, await response.text())
@@ -220,8 +238,13 @@ async def main():
             async with client.get(BASE + "/api/status") as response:
                 assert (await response.json())["desktop"] == desktop, f"{desktop}: desktop exited after connection"
             print(desktop, "window manager and VNC handshake OK", flush=True)
-            await asyncio.to_thread(native_terminal_test, desktop)
-            await asyncio.to_thread(native_application_test, desktop)
+            for check in (native_terminal_test, native_application_test):
+                try:
+                    await asyncio.to_thread(check, desktop)
+                except (AssertionError, subprocess.SubprocessError) as error:
+                    failures.append(f"{desktop}: {check.__name__}: {error}")
+                    print(failures[-1], flush=True)
+        assert not failures, "\n".join(failures)
 
 
 asyncio.run(main())
