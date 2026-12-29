@@ -132,12 +132,25 @@ def native_application_test(desktop):
                 if role == "files":
                     xdo("key", "ctrl+l").check_returncode()
                     time.sleep(.25)
+                    xdo("key", "ctrl+a").check_returncode()
                     xdo("type", "--clearmodifiers", str(nested)).check_returncode()
                     xdo("key", "Return").check_returncode()
-                    deadline = time.monotonic()+8
+                    # Nautilus window titles can lag or represent the active tab differently.
+                    # Prove the location through a real file-manager action in the disposable tree.
+                    deadline = time.monotonic()+5
                     while "nested-folder" not in xdo("getwindowname", window).stdout and time.monotonic()<deadline:
                         time.sleep(.25)
-                    assert "nested-folder" in xdo("getwindowname", window).stdout, f"{desktop}: file navigation failed"
+                    time.sleep(.5)
+                    xdo("key", "ctrl+shift+n").check_returncode()
+                    time.sleep(.6)
+                    xdo("type", "--clearmodifiers", "qa-location-proof").check_returncode()
+                    xdo("key", "Return").check_returncode()
+                    marker = nested / "qa-location-proof"
+                    deadline = time.monotonic()+8
+                    while not marker.is_dir() and time.monotonic()<deadline:
+                        time.sleep(.25)
+                    assert marker.is_dir(), (f"{desktop}: native folder navigation/creation failed; "
+                                             f"window title={xdo('getwindowname', window).stdout.strip()!r}")
                 elif role == "editor":
                     time.sleep(.7)
                     xdo("key", "ctrl+a").check_returncode()

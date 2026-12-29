@@ -113,13 +113,48 @@ async function freshContainer(){
   throw new Error('Fresh container health check timed out');
 }
 async function switchCheck(from,to){
-  const row={from,to,passed:false};result.switching.push(row);
-  let viewer;
+  const row={from,to,cancelPassed:false,passed:false};result.switching.push(row);
+  const ctx=await browser.newContext({viewport:{width:1024,height:768},httpCredentials:{username:'test',password:'capacity-fixture-only'}});
+  const page=await ctx.newPage(),errors=[],launches=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('request',r=>{if(r.method()==='POST'&&r.url()===base+'/api/launch/'+to)launches.push(r.url());});
+  const current=async()=>page.evaluate(async()=> (await(await fetch('/api/status')).json()).desktop);
+  const card=page.locator(`[data-desktop="${to}"]`);
+  async function confirmSwitch(accept){
+    const dialogPromise=page.waitForEvent('dialog',{timeout:10000});
+    const clicked=card.click({timeout:10000});
+    const dialog=await dialogPromise;
+    const expected=dialog.type()==='confirm'&&dialog.message().startsWith('Switch desktop?')&&dialog.message().includes('Save your work first.');
+    if(accept&&expected){await dialog.accept();}else{await dialog.dismiss();}
+    await clicked;
+    assert.ok(expected,'Missing expected switch confirmation');
+  }
   try{
-    const start=Date.now();viewer=await newViewer(to);row.elapsedMs=Date.now()-start;
-    await verify([viewer],to);row.passed=true;
-  }catch(e){row.error=String(e.message);await diagnostics('switch-'+from+'-to-'+to);}
-  finally{if(viewer)await viewer.ctx.close();await save();}
+    await page.goto(base+'/');
+    await page.locator(`[data-desktop="${from}"][data-running="true"]`).waitFor({timeout:15000});
+    assert.equal(await current(),from);
+    await confirmSwitch(false);
+    assert.equal(await current(),from,'Cancel must keep original desktop');
+    assert.equal(launches.length,0,'Cancel must not POST launch');
+    assert.equal(await page.locator('#viewer').isVisible(),false);
+    row.cancelPassed=true;
+    const start=Date.now();
+    const reply=page.waitForResponse(r=>r.url()===base+'/api/launch/'+to&&r.request().method()==='POST',{timeout:110000});
+    const [response]=await Promise.all([reply,confirmSwitch(true)]);
+    row.launchStatus=response.status();
+    assert.equal(response.status(),200);
+    assert.equal((await response.json()).desktop,to);
+    assert.equal(launches.length,1);
+    await live(page);
+    await page.locator('#display-mode').selectOption('fit');
+    row.elapsedMs=Date.now()-start;
+    await verify([{page,errors}],to);row.passed=true;
+  }catch(e){
+    row.error=String(e.message);
+    row.viewerStatus=await page.locator('#view-status').textContent({timeout:1500}).catch(()=>null);
+    row.chooserStatus=await page.locator('#status').textContent({timeout:1500}).catch(()=>null);
+    await diagnostics('switch-'+from+'-to-'+to);
+  }finally{await ctx.close();await save();}
 }
 async function save(){await writeFile('capacity-results/result.json',JSON.stringify(result,null,2));console.log(JSON.stringify(result));}
 try{
