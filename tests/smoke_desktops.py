@@ -110,25 +110,38 @@ def native_application_test(desktop):
         clients = {str(int(value, 16)) for value in re.findall(r"0x[0-9a-fA-F]+", managed.stdout)}
         return found & clients
 
-    def focus(window, role):
+    def active_candidate(cls, before):
+        active = xdo("getactivewindow").stdout.strip()
+        # Some apps map a second top-level client after their initial window.
+        # Accept only a newly opened, WM-managed client of the expected app.
+        return active if active in (windows(cls) - before) else None
+
+    def focus(window, role, cls, before):
+        active = active_candidate(cls, before)
+        if active:
+            return active
         # GNOME can delay or refuse an EWMH activation request. Try normal
         # activation, then a real click on the raised, disposable app window.
         xdo("windowactivate", window).check_returncode()
         deadline = time.monotonic() + 3
         while time.monotonic() < deadline:
-            if xdo("getactivewindow").stdout.strip() == window:
-                return
+            active = active_candidate(cls, before)
+            if active:
+                return active
             time.sleep(.15)
         xdo("windowraise", window).check_returncode()
         xdo("mousemove", "--window", window, "80", "80", "click", "1").check_returncode()
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
-            if xdo("getactivewindow").stdout.strip() == window:
-                return
+            active = active_candidate(cls, before)
+            if active:
+                return active
             time.sleep(.15)
+        active = xdo("getactivewindow").stdout.strip()
+        title = xdo("getwindowname", active).stdout.strip() if active else ""
         raise AssertionError(
             f"{desktop}: {role} could not focus {window}; "
-            f"active={xdo('getactivewindow').stdout.strip()!r}"
+            f"active={active!r}, title={title!r}, candidates={sorted(windows(cls) - before)}"
         )
     with tempfile.TemporaryDirectory(prefix="desktop-ui-") as temp:
         root = Path(temp)
@@ -148,11 +161,15 @@ def native_application_test(desktop):
                 while time.monotonic() < deadline:
                     fresh = windows(cls) - before
                     if fresh:
-                        window = next(iter(fresh))
-                        break
+                        time.sleep(.75)
+                        fresh = windows(cls) - before
+                        if fresh:
+                            window = active_candidate(cls, before) or sorted(fresh)[0]
+                            break
                     time.sleep(.25)
                 assert window, f"{desktop}: {role} native window did not open"
-                focus(window, role)
+                window = focus(window, role, cls, before)
+                print(f"{desktop}: {role} focused client {window}", flush=True)
                 xdo("windowsize", window, "800", "560").check_returncode()
                 xdo("windowmove", window, "40", "70").check_returncode()
                 time.sleep(.6)
@@ -172,7 +189,7 @@ def native_application_test(desktop):
                     # Moving from the editable location bar to the file pane is
                     # essential in Dolphin; shortcuts typed while the address
                     # editor holds focus can be consumed there.
-                    focus(window, role)
+                    window = focus(window, role, cls, before)
                     xdo("key", "--clearmodifiers", "Escape").check_returncode()
                     xdo("mousemove", "--window", window, "450", "300", "click", "1").check_returncode()
                     time.sleep(.5)
