@@ -279,11 +279,36 @@ def native_application_test(desktop):
                 shape = dict(line.split("=", 1) for line in xdo("getwindowgeometry", "--shell", window).stdout.splitlines() if "=" in line)
                 assert int(shape.get("WIDTH",0))>=240 and int(shape.get("HEIGHT",0))>=180, (desktop, role, shape)
                 if role == "files":
-                    xdo("key", "ctrl+l").check_returncode()
-                    time.sleep(.25)
-                    xdo("key", "ctrl+a").check_returncode()
-                    xdo("type", "--clearmodifiers", str(nested)).check_returncode()
-                    xdo("key", "Return").check_returncode()
+                    if desktop == "gnome":
+                        # Nautilus has a location popup as a separate top-level
+                        # client in this X11 session. Exercise its native folder
+                        # navigation through the file view instead. The fixture
+                        # contains a single directory, sorted before sample.txt.
+                        deadline = time.monotonic() + 8
+                        while time.monotonic() < deadline:
+                            roots = [
+                                candidate for candidate in windows(cls) - before
+                                if root.name in xdo("getwindowname", candidate).stdout
+                            ]
+                            if roots:
+                                window = roots[0]
+                                xdo("windowactivate", window).check_returncode()
+                                if active_candidate(cls, before) == window:
+                                    break
+                            time.sleep(.2)
+                        else:
+                            raise AssertionError("GNOME file manager did not open the fixture root")
+                        xdo("mousemove", "--window", window, "450", "300", "click", "1").check_returncode()
+                        xdo("key", "--clearmodifiers", "ctrl+2").check_returncode()
+                        time.sleep(.5)
+                        xdo("key", "--clearmodifiers", "Home").check_returncode()
+                        xdo("key", "--clearmodifiers", "Return").check_returncode()
+                    else:
+                        xdo("key", "ctrl+l").check_returncode()
+                        time.sleep(.25)
+                        xdo("key", "ctrl+a").check_returncode()
+                        xdo("type", "--clearmodifiers", str(nested)).check_returncode()
+                        xdo("key", "Return").check_returncode()
                     # Wait for a real client at the requested location, not merely
                     # an active client of the same app. Nautilus can expose two
                     # clients during navigation; Escape on the old one can return
@@ -310,7 +335,7 @@ def native_application_test(desktop):
                     else:
                         raise AssertionError(
                             f"{desktop}: native file manager never reached requested location; "
-                            f"clients={sorted(windows(cls) - before)}"
+                            f"clients={[(c, xdo('getwindowname', c).stdout.strip()) for c in sorted(windows(cls) - before)]}"
                         )
                     time.sleep(.5)
                     xdo("key", "--clearmodifiers", "ctrl+shift+n").check_returncode()
