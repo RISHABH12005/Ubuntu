@@ -12,6 +12,8 @@ mkdir -p -- "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
 export XDG_DATA_DIRS="/opt/desktop/scoped-data/$desktop:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 unset SESSION_MANAGER DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY KDE_SESSION_VERSION KDE_FULL_SESSION GNOME_SHELL_SESSION_MODE XDG_MENU_PREFIX
 export XDG_SESSION_TYPE=x11 LIBGL_ALWAYS_SOFTWARE=1
+# A minimal container may not export a locale. GNOME Terminal requires UTF-8.
+export LANG="${LANG:-C.UTF-8}"
 case "${1:-}" in
     kde)
         export XDG_CURRENT_DESKTOP=KDE DESKTOP_SESSION=plasma XDG_SESSION_DESKTOP=KDE KDE_SESSION_VERSION=5 XDG_MENU_PREFIX=plasma-

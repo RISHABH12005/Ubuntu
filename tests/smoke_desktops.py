@@ -35,6 +35,7 @@ def native_session_environment(desktop):
         "XDG_CONFIG_DIRS", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_CACHE_HOME",
         "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "DESKTOP_SESSION",
         "GNOME_SHELL_SESSION_MODE", "KDE_SESSION_VERSION", "XDG_MENU_PREFIX",
+        "LANG", "LC_ALL", "LC_CTYPE",
     }
     for pid in pids:
         try:
@@ -50,9 +51,10 @@ def native_session_environment(desktop):
         # Tests launched from a real Codespaces terminal must not copy the
         # GitHub token, SSH agent, or other unrelated service credentials.
         env = {key: os.environ[key] for key in (
-            "HOME", "PATH", "LANG", "LC_ALL", "USER", "LOGNAME", "SHELL", "TERM", "TZ"
+            "HOME", "PATH", "LANG", "LC_ALL", "LC_CTYPE", "USER", "LOGNAME", "SHELL", "TERM", "TZ"
         ) if key in os.environ}
         env.update(values)
+        env["LANG"] = env.get("LANG") or "C.UTF-8"
         assert env.get("XAUTHORITY") and env.get("XDG_RUNTIME_DIR"), "Native shell has no X11/runtime context"
         return env
     raise AssertionError(f"{desktop}: active native display process not found")
@@ -108,8 +110,10 @@ def native_terminal_test(desktop, shared_file=None, expected_shared=None):
         return set(result.stdout.split())
     before = windows()
     start = time.monotonic()
+    # Keep sanitized subprocess diagnostics when a real terminal fails.
+    diagnostic = tempfile.TemporaryFile(mode="w+b")
     process = subprocess.Popen(["dbus-run-session", "--", *command], env=env,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               stdout=diagnostic, stderr=diagnostic,
                                start_new_session=True)
     try:
         deadline = start + 25
@@ -119,8 +123,13 @@ def native_terminal_test(desktop, shared_file=None, expected_shared=None):
             if fresh:
                 window = next(iter(fresh))
                 break
+            if process.poll() is not None:
+                break
             time.sleep(.25)
-        assert window, f"{desktop}: native terminal window did not open"
+        if not window:
+            diagnostic.seek(0)
+            detail = diagnostic.read(3000).decode(errors="replace")
+            raise AssertionError(f"{desktop}: native terminal window did not open; exit={process.poll()}; {detail}")
         launch_ms = round((time.monotonic() - start) * 1000)
         subprocess.run(["xdotool", "windowactivate", "--sync", window], env=env, check=True, timeout=8)
         with tempfile.TemporaryDirectory() as temp:
@@ -153,6 +162,7 @@ def native_terminal_test(desktop, shared_file=None, expected_shared=None):
         except subprocess.TimeoutExpired:
             os.killpg(process.pid, signal.SIGKILL)
             process.wait()
+        diagnostic.close()
 
 
 def native_application_test(desktop):
