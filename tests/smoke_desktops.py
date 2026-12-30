@@ -1,5 +1,7 @@
 """Run inside the built Ubuntu image as the vscode user."""
 import asyncio
+import ast
+import xml.etree.ElementTree as ET
 import base64
 import re
 import os
@@ -261,7 +263,32 @@ def native_application_test(desktop):
                     process.wait()
 
 
+def native_launcher_defaults_test():
+    """Validate the default pinned apps from the installed, rebuilt image."""
+    app_dir = Path("/usr/share/applications")
+    schema = Path("/usr/share/plasma/plasmoids/org.kde.plasma.taskmanager/contents/config/main.xml")
+    kde_entry = next(entry for entry in ET.parse(schema).iter()
+                     if entry.tag.rsplit("}", 1)[-1] == "entry" and entry.get("name") == "launchers")
+    kde_value = next(child.text for child in kde_entry
+                     if child.tag.rsplit("}", 1)[-1] == "default")
+    kde_ids = [value.removeprefix("applications:") for value in kde_value.split(",")]
+    assert kde_ids == ["systemsettings.desktop", "org.kde.konsole.desktop",
+                       "org.kde.dolphin.desktop", "firefox.desktop"], kde_ids
+    gnome_ids = ast.literal_eval(subprocess.check_output(
+        ["gsettings", "get", "org.gnome.shell", "favorite-apps"],
+        env={**os.environ, "XDG_CURRENT_DESKTOP": "ubuntu:GNOME", "GSETTINGS_BACKEND": "memory"},
+        text=True,
+    ).strip())
+    assert gnome_ids == ["firefox.desktop", "org.gnome.Nautilus.desktop",
+                         "org.gnome.Terminal.desktop", "org.gnome.TextEditor.desktop",
+                         "org.gnome.Settings.desktop"], gnome_ids
+    for app_id in {*kde_ids, *gnome_ids}:
+        assert (app_dir / app_id).is_file(), f"Missing default application: {app_id}"
+    print("Native desktop launcher IDs: 4 KDE and 5 Ubuntu GNOME pins verified", flush=True)
+
+
 async def main():
+    native_launcher_defaults_test()
     release = dict(line.split('=', 1) for line in Path('/etc/os-release').read_text().splitlines() if '=' in line and not line.startswith('#'))
     release = {key: value.strip('"') for key, value in release.items()}
     assert (release['ID'], release['VERSION_ID'], release['VERSION_CODENAME']) == ('ubuntu', '24.04', 'noble'), release
