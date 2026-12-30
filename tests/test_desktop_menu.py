@@ -16,6 +16,7 @@ class DesktopMenuTests(unittest.TestCase):
     def test_classification_uses_package_inventory_and_native_ids(self):
         self.assertEqual(menus.desktop_family("systemsettings.desktop", ("systemsettings:amd64",)), "kde")
         self.assertEqual(menus.desktop_family("xfce4-taskmanager.desktop", ("xfce4-taskmanager",)), "xfce")
+        self.assertEqual(menus.desktop_family("xfburn.desktop", ("xfburn",)), "xfce")
         self.assertEqual(menus.desktop_family("org.gnome.Nautilus.desktop", ("nautilus",)), "gnome")
         self.assertEqual(menus.desktop_family("org.kde.konsole.desktop"), "kde")
         self.assertEqual(menus.desktop_family("org.xfce.Terminal.desktop"), "xfce")
@@ -49,6 +50,7 @@ class DesktopMenuTests(unittest.TestCase):
             "xfce4-settings-manager.desktop": ("xfce4-settings", "xfce"),
             "thunar.desktop": ("thunar", "xfce"),
             "xfce4-terminal.desktop": ("xfce4-terminal", "xfce"),
+            "xfburn.desktop": ("xfburn", "xfce"),
             "firefox.desktop": ("firefox", None),
             "my-app.desktop": ("my-app", None),
         }

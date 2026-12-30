@@ -8,7 +8,7 @@ RUN apt-get update \
         ca-certificates curl gnupg dbus dbus-x11 python3-aiohttp python3-gi xdg-utils desktop-file-utils shared-mime-info gvfs gvfs-backends \
         tigervnc-standalone-server novnc xauth x11-utils x11-xserver-utils xdotool \
         libgl1-mesa-dri mesa-utils fonts-dejavu fonts-liberation fonts-ubuntu fonts-noto-core fonts-noto-mono \
-        ubuntu-session gnome-shell gnome-settings-daemon gnome-control-center \
+        ubuntu-session gnome-shell gnome-settings-daemon gnome-control-center gnome-menus \
         gnome-terminal nautilus gnome-text-editor gnome-calculator eog file-roller gnome-themes-extra yaru-theme-gtk yaru-theme-icon \
         ubuntu-settings ubuntu-wallpapers adwaita-icon-theme dconf-cli \
         gnome-shell-extension-ubuntu-dock gnome-shell-extension-appindicator gnome-shell-extension-desktop-icons-ng \

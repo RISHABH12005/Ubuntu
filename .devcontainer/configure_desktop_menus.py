@@ -28,7 +28,7 @@ PACKAGE_NAMES = {
     },
     "xfce": {
         "xfdesktop4", "xfwm4", "xfconf", "thunar", "mousepad", "ristretto",
-        "xarchiver", "parole", "catfish", "gigolo", "exo-utils",
+        "xarchiver", "parole", "catfish", "gigolo", "exo-utils", "xfburn",
     },
 }
 ID_PREFIXES = {

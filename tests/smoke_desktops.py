@@ -92,6 +92,15 @@ def assert_native_app_menu(desktop, env):
     assert visible, f"{desktop}: no native applications visible"
     assert not masks & visible, f"{desktop}: foreign applications still visible: {sorted(masks & visible)}"
     assert "firefox.desktop" in visible, f"{desktop}: shared Firefox launcher disappeared"
+    # Xfburn belongs to xfce4-goodies; the visual GNOME app-grid audit
+    # exposed this unprefixed package, independently of generated mask IDs.
+    if desktop == "xfce":
+        assert "xfburn.desktop" in visible, "Xfce native disc burner disappeared"
+    else:
+        assert "xfburn.desktop" not in visible, f"{desktop}: Xfce disc burner leaked into menu"
+    if desktop == "gnome":
+        utility_folder = Path("/usr/share/desktop-directories/X-GNOME-Utilities.directory")
+        assert utility_folder.is_file() and "Name=" in utility_folder.read_text(encoding="utf-8"), "GNOME Utilities folder metadata missing"
     print(f"{desktop}: {len(visible)} visible menu application IDs; {len(masks)} foreign IDs excluded", flush=True)
 
 
