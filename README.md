@@ -1,11 +1,8 @@
 # Ubuntu Desktop Portal
 
-![Ubuntu 24.04 LTS](https://img.shields.io/badge/Ubuntu-24.04%20LTS-E95420?logo=ubuntu&logoColor=white)
-[![Desktop Smoke Test](https://github.com/RISHABH12005/Ubuntu/actions/workflows/desktop-smoke.yml/badge.svg)](https://github.com/RISHABH12005/Ubuntu/actions/workflows/desktop-smoke.yml)
-
 Use **Ubuntu 24.04 LTS (Noble Numbat)** directly in your browser with GitHub Codespaces. No local Ubuntu installation is needed.
 
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/RISHABH12005/Ubuntu?quickstart=1)
+[Open in GitHub Codespaces](https://codespaces.new/RISHABH12005/Ubuntu?quickstart=1)
 
 ## Choose your desktop
 
@@ -17,7 +14,7 @@ Use **Ubuntu 24.04 LTS (Noble Numbat)** directly in your browser with GitHub Cod
 
 ## Get started
 
-1. Sign in to GitHub and open the Codespace using the button above. A 4-core, 16 GB RAM machine is recommended.
+1. Sign in to GitHub and open the Codespace using the link above. A 4-core, 16 GB RAM machine is recommended.
 2. Wait for the build to finish. Open the portal from the **Ports** tab (port **6080**) if it does not open automatically.
 3. Run `desktop-login` in the terminal to see your private portal link and login details.
 4. Sign in to the portal, choose your desktop and click **Launch**.
