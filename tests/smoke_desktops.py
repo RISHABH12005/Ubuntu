@@ -284,35 +284,34 @@ def native_application_test(desktop):
                     xdo("key", "ctrl+a").check_returncode()
                     xdo("type", "--clearmodifiers", str(nested)).check_returncode()
                     xdo("key", "Return").check_returncode()
-                    # Nautilus window titles can lag or represent the active tab differently.
-                    # Prove the location through a real file-manager action in the disposable tree.
-                    deadline = time.monotonic()+5
-                    while "nested-folder" not in xdo("getwindowname", window).stdout and time.monotonic()<deadline:
-                        time.sleep(.25)
-                    # Moving from the editable location bar to the file pane is
-                    # essential in Dolphin; shortcuts typed while the address
-                    # editor holds focus can be consumed there.
-                    window = focus(window, role, cls, before)
-                    xdo("key", "--clearmodifiers", "Escape").check_returncode()
-                    # Escape can close Nautilus's transient location client. Resolve
-                    # the actual surviving file-manager window before injecting the
-                    # pane click; never target a retired X11 window ID.
-                    deadline = time.monotonic() + 5
+                    # Wait for a real client at the requested location, not merely
+                    # an active client of the same app. Nautilus can expose two
+                    # clients during navigation; Escape on the old one can return
+                    # to the parent and create the folder in the wrong location.
+                    deadline = time.monotonic() + 10
                     while time.monotonic() < deadline:
                         fresh = windows(cls) - before
-                        if fresh:
-                            location_clients = [candidate for candidate in sorted(fresh)
-                                                if "nested-folder" in xdo("getwindowname", candidate).stdout]
-                            window = focus(active_candidate(cls, before) or (location_clients or sorted(fresh))[0],
-                                           role, cls, before)
-                            click = xdo("mousemove", "--window", window, "450", "300", "click", "1")
-                            if click.returncode == 0:
-                                break
-                            if window in windows(cls) - before:
-                                raise AssertionError(f"{desktop}: native file pane click failed: {click.stderr.strip()}")
-                        time.sleep(.15)
+                        location_clients = [
+                            candidate for candidate in sorted(fresh)
+                            if "nested-folder" in xdo("getwindowname", candidate).stdout
+                        ]
+                        if location_clients:
+                            active = active_candidate(cls, before)
+                            window = active if active in location_clients else location_clients[0]
+                            if active != window:
+                                xdo("windowactivate", window).check_returncode()
+                            if active_candidate(cls, before) == window:
+                                if desktop == "kde":
+                                    xdo("key", "--clearmodifiers", "Escape").check_returncode()
+                                click = xdo("mousemove", "--window", window, "450", "300", "click", "1")
+                                if click.returncode == 0 and "nested-folder" in xdo("getwindowname", window).stdout:
+                                    break
+                        time.sleep(.2)
                     else:
-                        raise AssertionError(f"{desktop}: native file pane unavailable after location entry")
+                        raise AssertionError(
+                            f"{desktop}: native file manager never reached requested location; "
+                            f"clients={sorted(windows(cls) - before)}"
+                        )
                     time.sleep(.5)
                     xdo("key", "--clearmodifiers", "ctrl+shift+n").check_returncode()
                     # Wait for the native dialog (GNOME may use an in-window
