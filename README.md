@@ -17,7 +17,7 @@ Run **Ubuntu 24.04 LTS (Noble Numbat)** with KDE Plasma, GNOME, or Xfce directly
 | **GNOME** | GNOME 46 | Ubuntu-style graphical desktop | Nautilus, GNOME Terminal |
 | **Xfce** | Xfce 4 | Lightweight and responsive desktop | Thunar, Xfce Terminal |
 
-All three desktop environments run on the same Ubuntu 24.04 LTS container. Each desktop has its own native configuration profile, cache and application menu. The bundled KDE, GNOME and Xfce-specific launchers appear only in their respective desktop; common apps remain available, and installed applications and saved files share one Ubuntu system.
+All three desktop environments run on the same Ubuntu 24.04 LTS container. Each desktop has its own native configuration profile, cache and application menu. The bundled KDE, GNOME and Xfce-specific launchers appear only in their respective desktop; common apps remain available, and installed applications and saved files share one Ubuntu system. Standard session visibility metadata and scoped menu masks are applied to bundled launchers when building the image; programs are not uninstalled.
 
 ## Features
 

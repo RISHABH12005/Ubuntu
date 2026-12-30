@@ -1,8 +1,9 @@
 """Create desktop-scoped menu masks for the DE packages shipped in the image.
 
-The original applications and desktop entries remain installed. Other desktop
-sessions and later user-installed launchers are not modified. A higher-priority
-XDG_DATA_DIRS directory shadows a shipped foreign DE entry by its desktop ID.
+The original applications remain installed. A higher-priority XDG_DATA_DIRS
+directory shadows a shipped foreign DE entry by desktop ID. Package-owned
+native entries also receive standard session visibility metadata, because KDE
+KService can enumerate lower-priority package entries independently.
 """
 from pathlib import Path
 import subprocess
@@ -98,6 +99,60 @@ def hidden_entry(text):
     return "\n".join(output) + "\n"
 
 
+
+DESKTOP_IDS = {"kde": {"KDE"}, "gnome": {"GNOME", "ubuntu"}, "xfce": {"XFCE"}}
+
+
+def native_visibility(text, family):
+    """Use freedesktop visibility on package entries without changing Exec or icons."""
+    foreign = set().union(*(ids for name, ids in DESKTOP_IDS.items() if name != family))
+    foreign_folded = {name.casefold() for name in foreign}
+    lines = text.splitlines()
+    start = lines.index("[Desktop Entry]") + 1
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith("[")), len(lines))
+    keys = {line.partition("=")[0]: i for i, line in enumerate(lines[start:end], start) if "=" in line}
+    if "OnlyShowIn" in keys:
+        index = keys["OnlyShowIn"]
+        allowed = [name for name in lines[index].partition("=")[2].split(";") if name]
+        kept = [name for name in allowed if name.casefold() not in foreign_folded]
+        if kept:
+            lines[index] = "OnlyShowIn=" + ";".join(kept) + ";"
+        elif allowed:
+            if "NoDisplay" in keys:
+                lines[keys["NoDisplay"]] = "NoDisplay=true"
+            else:
+                lines.insert(end, "NoDisplay=true")
+    else:
+        index = keys.get("NotShowIn")
+        old = [] if index is None else [name for name in lines[index].partition("=")[2].split(";") if name]
+        known = {name.casefold() for name in old}
+        combined = old + [name for name in sorted(foreign) if name.casefold() not in known]
+        value = "NotShowIn=" + ";".join(combined) + ";"
+        if index is None:
+            lines.insert(end, value)
+        else:
+            lines[index] = value
+    return "\n".join(lines) + "\n"
+
+
+def enforce_native_visibility(paths, owners):
+    """Only package-owned entries are revised; user-installed files stay intact."""
+    total = 0
+    for path in paths:
+        packages = owners.get(path, ())
+        if not packages or path.is_symlink():
+            continue
+        family = desktop_family(path.name, packages)
+        if not family:
+            continue
+        old = path.read_text(encoding="utf-8")
+        new = native_visibility(old, family)
+        if new != old:
+            path.write_text(new, encoding="utf-8")
+            total += 1
+    return total
+
+
 def create_desktop_menus(app_dir, scoped_root, owners):
     """Build masks by desktop ID; never overwrite the shared source entries."""
     inventory = {family: [] for family in FAMILIES}
@@ -127,7 +182,9 @@ def configure_desktop_menus():
     app_dir = Path("/usr/share/applications")
     scoped_root = Path("/opt/desktop/scoped-data")
     paths = sorted(app_dir.rglob("*.desktop"))
-    inventory = create_desktop_menus(app_dir, scoped_root, package_owners(paths))
+    owners = package_owners(paths)
+    inventory = create_desktop_menus(app_dir, scoped_root, owners)
+    print(f"Native menu metadata applied to {enforce_native_visibility(paths, owners)} package-owned launchers")
     for family in FAMILIES:
         if not inventory[family]:
             raise RuntimeError(f"No {family} applications found in image")

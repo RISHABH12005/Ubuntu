@@ -85,6 +85,26 @@ class DesktopMenuTests(unittest.TestCase):
             for path, original in originals.items():
                 self.assertEqual(path.read_text(encoding="utf-8"), original)
 
+    def test_native_visibility_preserves_entries_and_excludes_foreign_desktops(self):
+        original = "[Desktop Entry]\nName=Application Finder\nExec=xfce4-appfinder\nNotShowIn=Other;\n[Desktop Action New]\nExec=app\n"
+        rewritten = menus.native_visibility(original, "xfce")
+        self.assertIn("NotShowIn=Other;GNOME;KDE;ubuntu;", rewritten)
+        self.assertIn("Exec=xfce4-appfinder", rewritten)
+        self.assertTrue(rewritten.endswith("[Desktop Action New]\nExec=app\n"))
+        self.assertEqual(menus.native_visibility(rewritten, "xfce"), rewritten)
+        kde = "[Desktop Entry]\nName=KDE Application\nOnlyShowIn=KDE;GNOME;XFCE;Other;\nExec=app\n"
+        self.assertIn("OnlyShowIn=KDE;Other;", menus.native_visibility(kde, "kde"))
+        self.assertNotIn("NotShowIn=", menus.native_visibility(kde, "kde"))
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            owned = root / "xfce4-appfinder.desktop"
+            custom = root / "org.gnome.custom.desktop"
+            for path in (owned, custom):
+                path.write_text("[Desktop Entry]\nName=Test\nExec=app\n", encoding="utf-8")
+            self.assertEqual(menus.enforce_native_visibility([owned, custom], {owned:("xfce4-appfinder",)}), 1)
+            self.assertIn("NotShowIn=GNOME;KDE;ubuntu;", owned.read_text(encoding="utf-8"))
+            self.assertNotIn("NotShowIn=", custom.read_text(encoding="utf-8"))
+
     def test_mask_changes_only_desktop_entry_group(self):
         original = ("[Desktop Entry]\nName=Application\nHidden=false\nNoDisplay=false\n"
                     "[Desktop Action Settings]\nName=Settings\nHidden=false\n")

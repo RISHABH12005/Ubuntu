@@ -98,6 +98,18 @@ def assert_native_app_menu(desktop, env):
         assert "xfburn.desktop" in visible, "Xfce native disc burner disappeared"
     else:
         assert "xfburn.desktop" not in visible, f"{desktop}: Xfce disc burner leaked into menu"
+    # Real KDE Kickoff enumerated package entries even when Gio reported the
+    # scoped shadow hidden. Require freedesktop metadata on the actual package.
+    for app_id in ("xfce4-appfinder.desktop", "xfburn.desktop"):
+        native_entry = Path("/usr/share/applications") / app_id
+        entry_fields = dict(line.split("=", 1) for line in native_entry.read_text(encoding="utf-8").splitlines()
+                            if "=" in line and not line.startswith("#"))
+        if "OnlyShowIn" in entry_fields:
+            assert not {"KDE", "GNOME", "ubuntu"} & set(entry_fields["OnlyShowIn"].split(";")), app_id
+        else:
+            assert {"KDE", "GNOME", "ubuntu"} <= set(entry_fields.get("NotShowIn", "").split(";")), app_id
+        if desktop != "xfce":
+            assert app_id not in visible, (desktop, app_id)
     if desktop == "gnome":
         utility_folder = Path("/usr/share/desktop-directories/X-GNOME-Utilities.directory")
         assert utility_folder.is_file() and "Name=" in utility_folder.read_text(encoding="utf-8"), "GNOME Utilities folder metadata missing"
