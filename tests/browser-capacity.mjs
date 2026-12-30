@@ -25,7 +25,7 @@ async function resources(){
   return {cpuPercent:cpu,memoryPercent:memory,memory:metrics.MemUsage,pids:metrics.PIDs,network:metrics.NetIO,runnerFreeMiB:Math.round(freemem()/1048576),runnerTotalMiB:Math.round(totalmem()/1048576)};
 }
 async function live(page){
-  await page.locator('#view-status').filter({hasText:/^Connected$/}).waitFor({timeout:120000});
+  await page.locator('#view-status').filter({hasText:/^Connected$/}).waitFor({state:'attached',timeout:120000});
   await page.waitForFunction(()=>{
     const c=document.querySelector('#screen canvas');
     if(!c||c.width<640||c.height<480)return false;
@@ -197,11 +197,14 @@ try{
         try{
           while(Date.now()-start<soakSeconds*1000){
             const primary=viewers[0].page;
+            if (!(await primary.locator('#bar').isVisible())) await primary.locator('#reveal').click();
             await primary.locator('#hide-bar').click();
             await primary.locator('#reveal').click();
             await primary.locator('#back').click();
             await primary.locator(`[data-desktop="${desktop}"]`).click();
-            await live(primary);await primary.locator('#display-mode').selectOption('fit');
+            await live(primary);
+            if (!(await primary.locator('#bar').isVisible())) await primary.locator('#reveal').click();
+            await primary.locator('#display-mode').selectOption('fit');
             soak.samples.push(await verify(viewers,desktop));
             soak.frameChangeMs.push(...await pulse(viewers));
             soak.cycles++;

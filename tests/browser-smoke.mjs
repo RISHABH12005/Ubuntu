@@ -11,6 +11,10 @@ const context = await browser.newContext({
   httpCredentials: {username: 'test', password: 'smoke-test-only'},
 });
 const page = await context.newPage();
+async function showDock(page) {
+  if (!(await page.locator('#bar').isVisible())) await page.locator('#reveal').click();
+  await page.locator('#bar').waitFor({state:'visible'});
+}
 const errors = [];
 const failures = [];
 const timings = [];
@@ -55,6 +59,7 @@ try {
   await page.locator('.desktop-logo svg').first().waitFor();
   assert.equal(await page.locator('.desktop-logo svg').count(), 3);
   assert.equal(await page.locator('button.card').count(), 3);
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme),'dark');
   assert.equal(await page.locator('.card .launch button').count(), 0);
   assert.equal(await page.locator('.card-state', {hasText: 'Available'}).count(), 0);
   await page.locator('.brand-mark img').waitFor({state:'visible'});
@@ -113,6 +118,18 @@ try {
     await captureNativeApps(desktop,page);
     await canvas.click({position:{x: 150, y: 150}});
     await page.keyboard.press('Escape');
+    await showDock(page);
+    const dockBounds = await page.locator('#bar').boundingBox();
+    const viewportBounds = await page.locator('#viewer').boundingBox();
+    assert.ok(dockBounds && viewportBounds);
+    assert.ok(Math.abs(dockBounds.x + dockBounds.width/2 - viewportBounds.x - viewportBounds.width/2)<2, 'dock not centered');
+    assert.ok(dockBounds.width < viewportBounds.width - 12, 'dock spans entire viewer');
+    const displayBefore=await page.locator('#screen').boundingBox();
+    await page.mouse.move(viewportBounds.x+viewportBounds.width/2, viewportBounds.y+viewportBounds.height/2);
+    await page.locator('#reveal').waitFor({state:'visible',timeout:10000});
+    assert.deepEqual(await page.locator('#screen').boundingBox(),displayBefore,'auto-hide resized remote screen');
+    assert.equal(await page.locator('#view-status').textContent(),'Connected');
+    await showDock(page);
 
     // Fullscreen and toolbar states must not interrupt the remote session.
     const fullscreenStart=Date.now();
@@ -138,29 +155,33 @@ try {
 
     await page.locator('#fullscreen').click();
     await page.waitForFunction(()=>document.fullscreenElement===null,null,{timeout:10000});
-    await page.locator('#view-status').filter({hasText:/^Connected$/}).waitFor();
+    await page.locator('#view-status').filter({hasText:/^Connected$/}).waitFor({state:'attached'});
     const fullscreenMs=Date.now()-fullscreenStart;
     // Reflow at a narrower viewport, test actual-size and fit display controls.
     await page.setViewportSize({width:900,height:650});
+    await showDock(page);
     await page.locator('#display-mode').selectOption('fit');
     await page.locator('#screen canvas').first().waitFor({state:'visible'});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.screenshot({path:'desktop-screenshots/'+desktop+'-compact.png'});
+    await showDock(page);
     await page.locator('#display-mode').selectOption('native');
     await page.locator('#display-mode').selectOption('auto');
     await page.setViewportSize({width:1440,height:960});
 
     // The direct back button must safely exit fullscreen too.
+    await showDock(page);
     await page.locator('#fullscreen').click();
     await page.waitForFunction(()=>document.fullscreenElement===document.querySelector('#viewer'),null,{timeout:10000});
     await page.locator('#back').click();
     await page.waitForFunction(()=>document.fullscreenElement===null && document.querySelector('#viewer').hidden,null,{timeout:10000});
     const reconnectStart=Date.now();
     await page.locator(`[data-desktop="${desktop}"]`).click();
-    await page.locator('#view-status').filter({hasText:/^Connected$/}).waitFor({timeout:30000});
+    await page.locator('#view-status').filter({hasText:/^Connected$/}).waitFor({state:'attached',timeout:30000});
     timings.push({desktop,renderMs,fullscreenMs,reconnectMs:Date.now()-reconnectStart});
+    await showDock(page);
     await page.locator('#back').click();
-    console.log(`${desktop}: browser rendered real pixels, input sent, fullscreen/hide/reconnect/viewport checks successful`);
+    console.log(`${desktop}: browser rendered real pixels, input sent, fullscreen/auto-hide/reconnect/viewport checks successful`);
     } catch (error) {
       failures.push(`${desktop}: ${error.message}`);
       await page.screenshot({path:`desktop-screenshots/${desktop}-failure.png`});

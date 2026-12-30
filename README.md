@@ -21,10 +21,10 @@ All three desktop environments run on the same Ubuntu 24.04 LTS container.
 
 ## Features
 
-- Professional Ubuntu workspace chooser with whole-card launch controls, real desktop logos and reduced-motion support
+- Dark Ubuntu-style desktop chooser with whole-card launch controls, real desktop logos and reduced-motion support
 - Native Ubuntu GNOME/Yaru, Noble Kubuntu Plasma defaults and Ubuntu-packaged Xfce defaults, with user preferences preserved
 - Switch between KDE Plasma, GNOME and Xfce
-- Responsive noVNC viewer with Adaptive, Fit display and Actual size modes, fullscreen and hide/show toolbar
+- Responsive noVNC viewer with a centered floating auto-hide dock, Adaptive, Fit display and Actual size modes, and fullscreen
 - Firefox installed from Mozilla's signed APT repository
 - Private port forwarding and password-protected access
 - Ubuntu version verification and security updates
@@ -62,7 +62,7 @@ The output follows the format `username:password`. Enter those credentials at th
 
 Choose **KDE Plasma**, **GNOME**, or **Xfce** from the portal. Wait for the desktop to load.
 
-Use **Fullscreen** to expand the desktop, **Hide toolbar** for an immersive workspace, or **Choose desktop** to return to the selection page. Select **Show toolbar** (or Alt+Shift+H) to reveal the controls. Adaptive mode adjusts the remote desktop on larger windows; Fit display keeps the remote size and scales it; Actual size avoids scaling. The back action disconnects the viewer, not the running desktop.
+Use **Fullscreen** to expand the desktop, **Hide toolbar** for an immersive workspace, or **Choose desktop** to return to the selection page. The centered control dock automatically hides when idle outside it without resizing the desktop. Select the small centered **Show toolbar** handle (or Alt+Shift+H) to reveal the controls. Adaptive mode adjusts the remote desktop on larger windows; Fit display keeps the remote size and scales it; Actual size avoids scaling. The back action disconnects the viewer, not the running desktop.
 
 > [!IMPORTANT]
 > Save your work before switching desktop environments. Switching closes the previous graphical session; selecting the same desktop reconnects to it.
