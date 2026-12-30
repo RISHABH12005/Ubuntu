@@ -1,6 +1,7 @@
 *
 !Dockerfile
 !configure-desktop-defaults.py
+!configure_desktop_menus.py
 !start-desktop
 !desktop-login
 !desktop-session
