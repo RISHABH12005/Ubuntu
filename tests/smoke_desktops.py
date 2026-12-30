@@ -273,7 +273,25 @@ def native_application_test(desktop):
                     # editor holds focus can be consumed there.
                     window = focus(window, role, cls, before)
                     xdo("key", "--clearmodifiers", "Escape").check_returncode()
-                    xdo("mousemove", "--window", window, "450", "300", "click", "1").check_returncode()
+                    # Escape can close Nautilus's transient location client. Resolve
+                    # the actual surviving file-manager window before injecting the
+                    # pane click; never target a retired X11 window ID.
+                    deadline = time.monotonic() + 5
+                    while time.monotonic() < deadline:
+                        fresh = windows(cls) - before
+                        if fresh:
+                            location_clients = [candidate for candidate in sorted(fresh)
+                                                if "nested-folder" in xdo("getwindowname", candidate).stdout]
+                            window = focus(active_candidate(cls, before) or (location_clients or sorted(fresh))[0],
+                                           role, cls, before)
+                            click = xdo("mousemove", "--window", window, "450", "300", "click", "1")
+                            if click.returncode == 0:
+                                break
+                            if window in windows(cls) - before:
+                                raise AssertionError(f"{desktop}: native file pane click failed: {click.stderr.strip()}")
+                        time.sleep(.15)
+                    else:
+                        raise AssertionError(f"{desktop}: native file pane unavailable after location entry")
                     time.sleep(.5)
                     xdo("key", "--clearmodifiers", "ctrl+shift+n").check_returncode()
                     # Wait for the native dialog (GNOME may use an in-window
