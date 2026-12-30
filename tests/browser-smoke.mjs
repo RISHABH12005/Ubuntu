@@ -54,6 +54,25 @@ try {
   await page.getByRole('heading', {name: 'Choose your desktop.'}).waitFor();
   await page.locator('.desktop-logo svg').first().waitFor();
   assert.equal(await page.locator('.desktop-logo svg').count(), 3);
+  assert.equal(await page.locator('button.card').count(), 3);
+  assert.equal(await page.locator('.card .launch button').count(), 0);
+  assert.equal(await page.locator('.card-state', {hasText: 'Available'}).count(), 0);
+  await page.locator('.brand-mark img').waitFor({state:'visible'});
+  assert.ok(await page.locator('.brand-mark img').evaluate(img=>img.complete && img.naturalWidth>0), 'official logo image did not render');
+  for (const [width,height] of [[1948,1112],[1440,960],[900,650],[390,844]]) {
+    await page.setViewportSize({width,height});
+    const layout=await page.evaluate(() => {
+      const cards=[...document.querySelectorAll('.card')].map(b=>b.getBoundingClientRect());
+      return {scroll:document.documentElement.scrollWidth,viewport:innerWidth,
+        left:cards[0].left,right:innerWidth-cards.at(-1).right,
+        buttons:cards.every(b=>b.width>0 && b.height>0)};
+    });
+    assert.ok(layout.scroll<=layout.viewport, 'chooser horizontal overflow at '+width);
+    assert.ok(layout.buttons, 'chooser cards not visible at '+width);
+    if(width>=1440) assert.ok(layout.left<100 && layout.right<100,'excessive chooser side space at '+width);
+  }
+  await page.setViewportSize({width:1440,height:960});
+
   await page.screenshot({path:'desktop-screenshots/portal.png'});
   const mobile=await context.newPage();
   await mobile.setViewportSize({width:390,height:844});
@@ -103,8 +122,20 @@ try {
     await page.locator('#hide-bar').click();
     await page.locator('#reveal').waitFor({state:'visible'});
     assert.equal(await page.locator('#bar').isVisible(),false);
+    const revealBounds=await page.locator('#reveal').boundingBox();
+    const viewerBounds=await page.locator('#viewer').boundingBox();
+    assert.ok(revealBounds && viewerBounds);
+    assert.ok(Math.abs(revealBounds.x+revealBounds.width/2-viewerBounds.x-viewerBounds.width/2)<2, 'reveal handle not centered');
+    assert.ok(revealBounds.width<=56 && revealBounds.height<=34, 'reveal handle too large');
+    assert.equal(await page.locator('#reveal').getAttribute('aria-label'),'Show toolbar');
+
     await page.locator('#reveal').click();
     await page.locator('#bar').waitFor({state:'visible'});
+    await page.keyboard.press('Alt+Shift+H');
+    await page.locator('#reveal').waitFor({state:'visible'});
+    await page.keyboard.press('Alt+Shift+H');
+    await page.locator('#bar').waitFor({state:'visible'});
+
     await page.locator('#fullscreen').click();
     await page.waitForFunction(()=>document.fullscreenElement===null,null,{timeout:10000});
     await page.locator('#view-status').filter({hasText:/^Connected$/}).waitFor();

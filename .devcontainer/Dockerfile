@@ -12,9 +12,9 @@ RUN apt-get update \
         gnome-terminal nautilus gnome-text-editor gnome-calculator eog file-roller gnome-themes-extra yaru-theme-gtk yaru-theme-icon \
         ubuntu-settings ubuntu-wallpapers adwaita-icon-theme dconf-cli \
         gnome-shell-extension-ubuntu-dock gnome-shell-extension-appindicator gnome-shell-extension-desktop-icons-ng \
-        kde-plasma-desktop kwin-x11 konsole dolphin breeze breeze-icon-theme systemsettings kate gwenview ark kcalc \
+        kde-plasma-desktop kubuntu-settings-desktop kwin-x11 konsole dolphin breeze breeze-icon-theme systemsettings kate gwenview ark kcalc \
         xfce4 xfce4-terminal xfce4-goodies mousepad ristretto xarchiver tumbler thunar-archive-plugin gtk2-engines-murrine gtk2-engines-pixbuf \
-        xubuntu-default-settings xubuntu-artwork greybird-gtk-theme elementary-xfce-icon-theme \
+        greybird-gtk-theme elementary-xfce-icon-theme \
     && install -d -m 0755 /etc/apt/keyrings \
     && curl -fsSL https://packages.mozilla.org/apt/repo-signing-key.gpg -o /etc/apt/keyrings/packages.mozilla.org.asc \
     && test "$(gpg --batch --show-keys --with-colons /etc/apt/keyrings/packages.mozilla.org.asc | awk -F: '$1=="pub"{p=1;next}p&&$1=="fpr"{print $10;p=0}')" = '35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3' \

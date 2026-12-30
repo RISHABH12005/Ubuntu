@@ -22,7 +22,7 @@ All three desktop environments run on the same Ubuntu 24.04 LTS container.
 ## Features
 
 - Professional Ubuntu workspace chooser with whole-card launch controls, real desktop logos and reduced-motion support
-- Native Yaru / Greybird / Breeze appearance, clearer panel defaults, fonts and installed desktop app launchers
+- Native Ubuntu GNOME/Yaru, Noble Kubuntu Plasma defaults and Ubuntu-packaged Xfce defaults, with user preferences preserved
 - Switch between KDE Plasma, GNOME and Xfce
 - Responsive noVNC viewer with Adaptive, Fit display and Actual size modes, fullscreen and hide/show toolbar
 - Firefox installed from Mozilla's signed APT repository
