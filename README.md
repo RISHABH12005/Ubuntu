@@ -17,7 +17,7 @@ Run **Ubuntu 24.04 LTS (Noble Numbat)** with KDE Plasma, GNOME, or Xfce directly
 | **GNOME** | GNOME 46 | Ubuntu-style graphical desktop | Nautilus, GNOME Terminal |
 | **Xfce** | Xfce 4 | Lightweight and responsive desktop | Thunar, Xfce Terminal |
 
-All three desktop environments run on the same Ubuntu 24.04 LTS container.
+All three desktop environments run on the same Ubuntu 24.04 LTS container. Each desktop has its own native configuration profile, cache and application menu. The bundled KDE, GNOME and Xfce-specific launchers appear only in their respective desktop; common apps remain available, and installed applications and saved files share one Ubuntu system.
 
 ## Features
 
@@ -62,7 +62,7 @@ The output follows the format `username:password`. Enter those credentials at th
 
 Choose **KDE Plasma**, **GNOME**, or **Xfce** from the portal. Wait for the desktop to load.
 
-Use **Fullscreen** to expand the desktop, **Hide toolbar** for an immersive workspace, or **Choose desktop** to return to the selection page. The centered control dock automatically hides when idle outside it without resizing the desktop. Select the small centered **Show toolbar** handle (or Alt+Shift+H) to reveal the controls. Adaptive mode adjusts the remote desktop on larger windows; Fit display keeps the remote size and scales it; Actual size avoids scaling. The back action disconnects the viewer, not the running desktop.
+Use **Fullscreen** to expand the desktop, **Hide toolbar** for an immersive workspace, or **Choose desktop** to return to the selection page. The centered control dock automatically hides when idle outside it without resizing the desktop. Select the small centered **Show toolbar** handle (or Alt+Shift+H) to reveal the controls. Adaptive mode adjusts the remote desktop on larger windows; Fit display keeps the remote size and scales it; Actual size avoids scaling. The back action disconnects the viewer, not the running desktop. Switching desktops stops the previous GUI after confirmation while preserving saved files and installed packages in the same running Codespace. Closing only the browser does not stop the GUI. Stopping the Codespace preserves its filesystem but ends live sessions; a rebuild can replace files outside /workspaces and manually installed packages. Keep important data in the workspace and back up personal settings before rebuilding.
 
 > [!IMPORTANT]
 > Save your work before switching desktop environments. Switching closes the previous graphical session; selecting the same desktop reconnects to it.

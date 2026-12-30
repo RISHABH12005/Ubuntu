@@ -9,6 +9,7 @@ import signal
 import string
 import stat
 import subprocess
+import time
 from urllib.parse import urlsplit
 from aiohttp import web, WSMsgType
 
@@ -112,12 +113,20 @@ class Session:
                 os.killpg(proc.pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass
-        for proc in reversed(self.processes):
+        async def wait_owned_process(proc):
             try:
                 await asyncio.to_thread(proc.wait, timeout=5)
             except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
+                # Only the process group started by this portal is eligible.
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
                 await asyncio.to_thread(proc.wait)
+
+        # Desktop and X11 are terminating in parallel already. Wait for both,
+        # rather than adding a separate grace period for each process.
+        await asyncio.gather(*(wait_owned_process(proc) for proc in self.processes))
         self.processes.clear()
         self.desktop = None
 
@@ -125,7 +134,9 @@ class Session:
         async with self.lock:
             if self.desktop == desktop and self.active():
                 return
+            switch_started = time.monotonic()
             await self.stop()
+            stopped_at = time.monotonic()
             env = gui_environment(os.environ)
             runtime = STATE / "runtime"
             runtime.mkdir(mode=0o700, exist_ok=True)
@@ -161,23 +172,50 @@ class Session:
                     raise RuntimeError("X11 startup timed out; see vnc.log")
                 with (STATE / "session.log").open("w") as log:
                     self.processes.append(subprocess.Popen(["/usr/local/bin/desktop-session", desktop], env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True))
-                # Wait for the desktop window manager instead of displaying a blank VNC screen.
+                # Readiness is based on a real EWMH manager plus the native
+                # shell/panel processes, not an arbitrary five-second delay.
+                # Require a stable ready interval to avoid a premature viewer.
+                native_shells = {
+                    "kde": ("plasmashell",),
+                    "gnome": ("gnome-shell",),
+                    "xfce": ("xfce4-panel", "xfdesktop"),
+                }[desktop]
+                ready_since = None
+                ready_wm = None
+
+                async def shell_exists(name):
+                    check = await asyncio.create_subprocess_exec(
+                        "pgrep", "-u", str(os.getuid()), "-x", name,
+                        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                    )
+                    return await check.wait() == 0
+
                 for _ in range(120):
                     if not self.active():
                         raise RuntimeError("Desktop exited; see session.log")
                     check = await asyncio.create_subprocess_exec("xprop", "-root", "_NET_SUPPORTING_WM_CHECK", env=env, stdout=asyncio.subprocess.PIPE, stderr=subprocess.DEVNULL)
                     output, _ = await check.communicate()
                     match = re.search(rb"window id # (0x[0-9a-f]+)", output)
-                    if match and int(match.group(1), 16):
-                        # GNOME and Plasma can publish a window-manager ID before their shell finishes loading.
-                        await asyncio.sleep(5)
-                        if not self.active():
-                            raise RuntimeError("Desktop crashed during startup; see session.log")
-                        break
+                    wm = int(match.group(1), 16) if match else 0
+                    if wm and all(await asyncio.gather(*(shell_exists(name) for name in native_shells))):
+                        now = time.monotonic()
+                        if ready_since is None or ready_wm != wm:
+                            ready_since, ready_wm = now, wm
+                        elif now - ready_since >= 1.0:
+                            break
+                    else:
+                        ready_since, ready_wm = None, None
                     await asyncio.sleep(.5)
                 else:
-                    raise RuntimeError("Desktop startup timed out; see session.log")
+                    raise RuntimeError("Native desktop shell startup timed out; see session.log")
                 self.desktop = desktop
+                finished = time.monotonic()
+                print(
+                    f"Desktop {desktop} ready: previous GUI stopped in {round((stopped_at-switch_started)*1000)} ms, "
+                    f"native startup {round((finished-stopped_at)*1000)} ms, "
+                    f"total {round((finished-switch_started)*1000)} ms",
+                    flush=True,
+                )
             except BaseException:
                 await self.stop()
                 raise

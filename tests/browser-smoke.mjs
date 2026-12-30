@@ -30,7 +30,7 @@ const visualApps = {
 async function captureNativeApps(desktop,page) {
   const userHome='/home/vscode';
   const desktopName={kde:'KDE',gnome:'ubuntu:GNOME',xfce:'XFCE'}[desktop];
-  const base=['exec','-u','vscode','-e','DISPLAY=:1','-e','XAUTHORITY='+userHome+'/.local/state/ubuntu-desktop/Xauthority','-e','XDG_RUNTIME_DIR='+userHome+'/.local/state/ubuntu-desktop/runtime','-e','XDG_CURRENT_DESKTOP='+desktopName,'-e','XDG_SESSION_TYPE=x11','ubuntu-smoke'];
+  const base=['exec','-u','vscode','-e','DISPLAY=:1','-e','XAUTHORITY='+userHome+'/.local/state/ubuntu-desktop/Xauthority','-e','XDG_RUNTIME_DIR='+userHome+'/.local/state/ubuntu-desktop/runtime','-e','XDG_CURRENT_DESKTOP='+desktopName,'-e','XDG_SESSION_TYPE=x11','-e','XDG_CONFIG_HOME='+userHome+'/.config/ubuntu-desktop-profiles/'+desktop,'-e','XDG_CACHE_HOME='+userHome+'/.cache/ubuntu-desktop-profiles/'+desktop,'-e','XDG_DATA_DIRS=/opt/desktop/scoped-data/'+desktop+':/usr/local/share:/usr/share','-e','XDG_CONFIG_DIRS='+(desktop==='kde'?'/usr/share/kubuntu-default-settings/kf5-settings:/etc/xdg':'/etc/xdg'),'ubuntu-smoke'];
   const xdo=async(...args)=>(await exec('docker',[...base,'xdotool',...args],{timeout:10000})).stdout.trim();
   for(const [role,app,cls] of visualApps[desktop]){
     let window;
@@ -119,6 +119,7 @@ try {
     await canvas.click({position:{x: 150, y: 150}});
     await page.keyboard.press('Escape');
     await showDock(page);
+    await page.screenshot({path:'desktop-screenshots/'+desktop+'-dock.png'});
     const dockBounds = await page.locator('#bar').boundingBox();
     const viewportBounds = await page.locator('#viewer').boundingBox();
     assert.ok(dockBounds && viewportBounds);
@@ -129,6 +130,7 @@ try {
     await page.locator('#reveal').waitFor({state:'visible',timeout:10000});
     assert.deepEqual(await page.locator('#screen').boundingBox(),displayBefore,'auto-hide resized remote screen');
     assert.equal(await page.locator('#view-status').textContent(),'Connected');
+    await page.screenshot({path:'desktop-screenshots/'+desktop+'-dock-hidden.png'});
     await showDock(page);
 
     // Fullscreen and toolbar states must not interrupt the remote session.

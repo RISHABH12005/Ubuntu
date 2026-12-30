@@ -5,7 +5,7 @@ RUN apt-get update \
     && apt-get upgrade -y \
     && . /etc/os-release && test "$ID" = ubuntu && test "$VERSION_ID" = "24.04" && test "$VERSION_CODENAME" = noble \
     && apt-get install -y --no-install-recommends \
-        ca-certificates curl gnupg dbus dbus-x11 python3-aiohttp xdg-utils desktop-file-utils shared-mime-info gvfs gvfs-backends \
+        ca-certificates curl gnupg dbus dbus-x11 python3-aiohttp python3-gi xdg-utils desktop-file-utils shared-mime-info gvfs gvfs-backends \
         tigervnc-standalone-server novnc xauth x11-utils x11-xserver-utils xdotool \
         libgl1-mesa-dri mesa-utils fonts-dejavu fonts-liberation fonts-ubuntu fonts-noto-core fonts-noto-mono \
         ubuntu-session gnome-shell gnome-settings-daemon gnome-control-center \
@@ -25,7 +25,7 @@ RUN apt-get update \
     && test -f /usr/share/novnc/core/rfb.js \
     && rm -rf /var/lib/apt/lists/*
 
-COPY configure-desktop-defaults.py /opt/desktop/configure-desktop-defaults.py
+COPY configure-desktop-defaults.py configure_desktop_menus.py /opt/desktop/
 RUN python3 /opt/desktop/configure-desktop-defaults.py
 COPY start-desktop /usr/local/bin/start-desktop
 COPY desktop-login /usr/local/bin/desktop-login

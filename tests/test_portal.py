@@ -105,6 +105,18 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('id="hide-bar"', page)
         self.assertIn('id="reveal"', page)
 
+    async def test_no_unauthenticated_portal_metadata_or_relay(self):
+        self.assertEqual((await self.client.get("/api/status")).status, 401)
+        self.assertEqual((await self.client.post("/api/launch/gnome",
+            headers={"X-Desktop-CSRF": portal.CSRF})).status, 401)
+        self.assertEqual((await self.client.get(f"/ws?desktop=gnome&token={portal.CSRF}")).status, 401)
+        health = await self.client.get("/healthz")
+        self.assertEqual(await health.text(), "ok")
+        response = await self.client.get("/", headers=self.auth)
+        page = await response.text()
+        self.assertNotIn(self.auth["Authorization"], page)
+        self.assertNotIn("user:secret", page)
+
     async def test_all_desktop_choices_and_csrf(self):
         self.assertEqual((await self.client.post("/api/launch/kde", headers=self.auth)).status, 403)
         headers = dict(self.auth, **{"X-Desktop-CSRF": portal.CSRF})

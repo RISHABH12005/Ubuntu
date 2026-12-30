@@ -1,10 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
-unset SESSION_MANAGER DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY
+# Each shell starts with its own XDG session identity and persistent settings.
+# Leave the existing user configuration and shared application data untouched.
+desktop="${1:-}"
+case "$desktop" in kde|gnome|xfce) ;; *) exit 2 ;; esac
+config_base="${XDG_CONFIG_HOME:-$HOME/.config}"
+cache_base="${XDG_CACHE_HOME:-$HOME/.cache}"
+export XDG_CONFIG_HOME="$config_base/ubuntu-desktop-profiles/$desktop"
+export XDG_CACHE_HOME="$cache_base/ubuntu-desktop-profiles/$desktop"
+mkdir -p -- "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+export XDG_DATA_DIRS="/opt/desktop/scoped-data/$desktop:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+unset SESSION_MANAGER DBUS_SESSION_BUS_ADDRESS WAYLAND_DISPLAY KDE_SESSION_VERSION KDE_FULL_SESSION GNOME_SHELL_SESSION_MODE XDG_MENU_PREFIX
 export XDG_SESSION_TYPE=x11 LIBGL_ALWAYS_SOFTWARE=1
 case "${1:-}" in
     kde)
-        export XDG_CURRENT_DESKTOP=KDE DESKTOP_SESSION=plasma KDE_SESSION_VERSION=5
+        export XDG_CURRENT_DESKTOP=KDE DESKTOP_SESSION=plasma XDG_SESSION_DESKTOP=KDE KDE_SESSION_VERSION=5 XDG_MENU_PREFIX=plasma-
         # The Ubuntu Noble Kubuntu package supplies the native Plasma defaults.
         # User configuration in XDG_CONFIG_HOME still has precedence.
         export XDG_CONFIG_DIRS="/usr/share/kubuntu-default-settings/kf5-settings:/etc/xdg"
@@ -12,17 +22,18 @@ case "${1:-}" in
         exec dbus-run-session -- startplasma-x11
         ;;
     xfce)
-        export XDG_CURRENT_DESKTOP=XFCE DESKTOP_SESSION=xfce
+        export XDG_CURRENT_DESKTOP=XFCE DESKTOP_SESSION=xfce XDG_SESSION_DESKTOP=xfce XDG_MENU_PREFIX=xfce-
         # Native Xfce as packaged by Ubuntu; do not switch to a branded Xubuntu session.
         export XDG_CONFIG_DIRS="/etc/xdg"
         exec dbus-run-session -- startxfce4
         ;;
     gnome)
-        export XDG_CURRENT_DESKTOP=ubuntu:GNOME DESKTOP_SESSION=ubuntu GNOME_SHELL_SESSION_MODE=ubuntu
+        export XDG_CURRENT_DESKTOP=ubuntu:GNOME DESKTOP_SESSION=ubuntu XDG_SESSION_DESKTOP=ubuntu GNOME_SHELL_SESSION_MODE=ubuntu XDG_MENU_PREFIX=gnome-
+        export XDG_CONFIG_DIRS="/etc/xdg"
         # Noble GNOME 46's session manager depends on systemd user services.
         # Run the actual GNOME Shell and its settings daemons on X11 directly.
         exec dbus-run-session -- bash -c '
-            dbus-update-activation-environment DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_RUNTIME_DIR
+            dbus-update-activation-environment DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_CACHE_HOME XDG_CONFIG_DIRS XDG_DATA_DIRS XDG_SESSION_DESKTOP XDG_MENU_PREFIX
             # Ubuntu session and ubuntu-settings supply Yaru, dock, fonts and wallpaper.
             # Respect the user dconf database instead of forcing a theme or panel layout.
             for daemon in /usr/libexec/gsd-*; do

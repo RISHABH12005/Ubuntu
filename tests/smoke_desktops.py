@@ -12,19 +12,90 @@ import time
 import shlex
 from pathlib import Path
 from aiohttp import ClientSession, ClientTimeout, WSMsgType
+from desktop_app_catalog import additional_native_apps_test
 
 BASE = "http://127.0.0.1:6080"
 AUTH = {"Authorization": "Basic " + base64.b64encode(b"test:smoke-test-only").decode()}
 
-def native_terminal_test(desktop):
-    """Open the native terminal in CI's disposable desktop and verify real input."""
-    env = os.environ.copy()
-    home = Path.home()
-    env.update(DISPLAY=":1",
-               XAUTHORITY=str(home / ".local/state/ubuntu-desktop/Xauthority"),
-               XDG_RUNTIME_DIR=str(home / ".local/state/ubuntu-desktop/runtime"))
-    for key in ("DBUS_SESSION_BUS_ADDRESS", "SESSION_MANAGER", "WAYLAND_DISPLAY"):
-        env.pop(key, None)
+SHELLS = {
+    "kde": ("plasmashell", "kwin_x11"),
+    "gnome": ("gnome-shell",),
+    "xfce": ("xfce4-panel", "xfdesktop", "xfwm4"),
+}
+
+
+def native_session_environment(desktop):
+    """Use only non-secret display and XDG settings from the actual shell."""
+    shell = SHELLS[desktop][0]
+    pids = subprocess.check_output(
+        ["pgrep", "-u", str(os.getuid()), "-x", shell], text=True
+    ).split()
+    allowed = {
+        "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME",
+        "XDG_CONFIG_DIRS", "XDG_DATA_HOME", "XDG_DATA_DIRS", "XDG_CACHE_HOME",
+        "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "DESKTOP_SESSION",
+        "GNOME_SHELL_SESSION_MODE", "KDE_SESSION_VERSION", "XDG_MENU_PREFIX",
+    }
+    for pid in pids:
+        try:
+            values = {}
+            for entry in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0"):
+                key, separator, value = entry.partition(b"=")
+                if separator and key.decode(errors="replace") in allowed:
+                    values[key.decode()] = value.decode(errors="replace")
+        except (FileNotFoundError, PermissionError, ProcessLookupError):
+            continue
+        if values.get("DISPLAY") != ":1":
+            continue
+        # Tests launched from a real Codespaces terminal must not copy the
+        # GitHub token, SSH agent, or other unrelated service credentials.
+        env = {key: os.environ[key] for key in (
+            "HOME", "PATH", "LANG", "LC_ALL", "USER", "LOGNAME", "SHELL", "TERM", "TZ"
+        ) if key in os.environ}
+        env.update(values)
+        assert env.get("XAUTHORITY") and env.get("XDG_RUNTIME_DIR"), "Native shell has no X11/runtime context"
+        return env
+    raise AssertionError(f"{desktop}: active native display process not found")
+
+
+def assert_exclusive_native_desktop(desktop):
+    rows = subprocess.check_output(
+        ["ps", "-u", str(os.getuid()), "-o", "stat=,comm="], text=True
+    ).splitlines()
+    running = {row.split(maxsplit=1)[1] for row in rows if len(row.split(maxsplit=1)) == 2
+               and not row.lstrip().startswith("Z")}
+    for name, processes in SHELLS.items():
+        if name == desktop:
+            assert set(processes) <= running, f"{desktop}: missing native shell {set(processes)-running}"
+        else:
+            assert not set(processes) & running, f"{desktop}: stale {name} components {set(processes)&running}"
+    return native_session_environment(desktop)
+
+
+def assert_native_app_menu(desktop, env):
+    """Check the actual GLib desktop menu view, not just the mask files."""
+    expected_profile = "ubuntu-desktop-profiles/" + desktop
+    assert env.get("XDG_CONFIG_HOME", "").endswith(expected_profile), (desktop, "config profile not isolated")
+    assert env.get("XDG_CACHE_HOME", "").endswith(expected_profile), (desktop, "cache profile not isolated")
+    scoped = f"/opt/desktop/scoped-data/{desktop}"
+    assert env.get("XDG_DATA_DIRS", "").split(":")[0] == scoped, (desktop, "menu scope not active")
+    assert env.get("XDG_CURRENT_DESKTOP") == {"kde":"KDE","gnome":"ubuntu:GNOME","xfce":"XFCE"}[desktop]
+    mask_dir = Path(scoped) / "applications"
+    masks = {"-".join(path.relative_to(mask_dir).parts) for path in mask_dir.rglob("*.desktop")}
+    assert masks, f"{desktop}: missing foreign application menu masks"
+    visible = set(subprocess.check_output(
+        ["/usr/bin/python3", "-c", "from gi.repository import Gio; print('\\n'.join(sorted(a.get_id() for a in Gio.AppInfo.get_all() if a.get_id() and a.should_show())))"],
+        env=env, text=True, timeout=15,
+    ).splitlines())
+    assert visible, f"{desktop}: no native applications visible"
+    assert not masks & visible, f"{desktop}: foreign applications still visible: {sorted(masks & visible)}"
+    assert "firefox.desktop" in visible, f"{desktop}: shared Firefox launcher disappeared"
+    print(f"{desktop}: {len(visible)} visible menu application IDs; {len(masks)} foreign IDs excluded", flush=True)
+
+
+def native_terminal_test(desktop, shared_file=None, expected_shared=None):
+    """Open the native terminal and verify real input and optional shared persisted data."""
+    env = native_session_environment(desktop)
     commands = {
         "kde": (["konsole", "--separate"], "konsole"),
         "gnome": (["gnome-terminal", "--wait"], "gnome-terminal"),
@@ -56,13 +127,20 @@ def native_terminal_test(desktop):
             marker = Path(temp) / "input-ok"
             time.sleep(1)
             start_input = time.monotonic()
+            command = "printf OK > " + shlex.quote(str(marker))
+            if shared_file is not None:
+                assert shared_file.read_text() == expected_shared, f"{desktop}: prior saved data missing"
+                command = ("echo " + shlex.quote(desktop) + " >> "
+                           + shlex.quote(str(shared_file)) + " && " + command)
             subprocess.run(["xdotool", "type", "--clearmodifiers",
-                            "printf OK > " + shlex.quote(str(marker))], env=env, check=True, timeout=8)
+                            command], env=env, check=True, timeout=8)
             subprocess.run(["xdotool", "key", "Return"], env=env, check=True, timeout=8)
             deadline = time.monotonic() + 8
             while not marker.exists() and time.monotonic() < deadline:
                 time.sleep(.1)
             assert marker.exists() and marker.read_text() == "OK", f"{desktop}: terminal input did not execute"
+            if shared_file is not None:
+                assert shared_file.read_text() == expected_shared + desktop + "\n", f"{desktop}: shared file update failed"
             input_ms = round((time.monotonic() - start_input) * 1000)
         print(f"{desktop}: native terminal opened in {launch_ms} ms, input completed in {input_ms} ms", flush=True)
     finally:
@@ -79,15 +157,7 @@ def native_terminal_test(desktop):
 
 def native_application_test(desktop):
     """Exercise real native file manager, Settings and editor in a disposable session."""
-    home = Path.home()
-    env = os.environ.copy()
-    env.update(DISPLAY=":1",
-               XAUTHORITY=str(home / ".local/state/ubuntu-desktop/Xauthority"),
-               XDG_RUNTIME_DIR=str(home / ".local/state/ubuntu-desktop/runtime"),
-               XDG_CURRENT_DESKTOP={"kde": "KDE", "gnome": "ubuntu:GNOME", "xfce": "XFCE"}[desktop],
-               XDG_SESSION_TYPE="x11")
-    for key in ("DBUS_SESSION_BUS_ADDRESS", "SESSION_MANAGER", "WAYLAND_DISPLAY"):
-        env.pop(key, None)
+    env = native_session_environment(desktop)
     applications = {
         "kde": (("files", ["dolphin"], "dolphin"),
                 ("settings", ["systemsettings"], "systemsettings|systemsettings5"),
@@ -301,22 +371,48 @@ async def main():
         async with client.get(BASE + "/novnc/core/rfb.js") as response:
             response.raise_for_status()
         failures = []
-        for desktop in ("xfce", "kde", "gnome"):
-            async with client.post(BASE + "/api/launch/" + desktop, headers={"X-Desktop-CSRF": token}) as response:
-                assert response.status == 200, (desktop, await response.text())
-            async with client.ws_connect(BASE + "/ws", params={"desktop": desktop, "token": token}, protocols=("binary",)) as ws:
-                hello = await ws.receive(timeout=10)
-                assert hello.type == WSMsgType.BINARY and hello.data.startswith(b"RFB "), (desktop, hello)
-            await asyncio.sleep(8)
-            async with client.get(BASE + "/api/status") as response:
-                assert (await response.json())["desktop"] == desktop, f"{desktop}: desktop exited after connection"
-            print(desktop, "window manager and VNC handshake OK", flush=True)
-            for check in (native_terminal_test, native_application_test):
+        # An Euler walk covers all six directed GUI transitions exactly once.
+        sequence = ("xfce", "kde", "gnome", "xfce", "gnome", "kde", "xfce")
+        visited = set()
+        previous = None
+        switch_timings = []
+        with tempfile.TemporaryDirectory(prefix="desktop-switch-data-") as temporary:
+            shared_file = Path(temporary) / "saved-across-guis.txt"
+            shared_file.write_text("shared-system-fixture\n")
+            expected = shared_file.read_text()
+            for desktop in sequence:
+                started = time.monotonic()
+                async with client.post(BASE + "/api/launch/" + desktop, headers={"X-Desktop-CSRF": token}) as response:
+                    assert response.status == 200, (desktop, await response.text())
+                async with client.ws_connect(BASE + "/ws", params={"desktop": desktop, "token": token}, protocols=("binary",)) as ws:
+                    hello = await ws.receive(timeout=10)
+                    assert hello.type == WSMsgType.BINARY and hello.data.startswith(b"RFB "), (desktop, hello)
+                switch_ms = round((time.monotonic()-started)*1000)
+                switch_timings.append((previous or "initial", desktop, switch_ms))
+                async with client.get(BASE + "/api/status") as response:
+                    assert (await response.json())["desktop"] == desktop, f"{desktop}: desktop exited after connection"
+                if previous is not None:
+                    # A stale old viewer must not be relayed into the new GUI.
+                    async with client.get(BASE + "/ws", params={"desktop": previous, "token": token}) as stale:
+                        assert stale.status == 409, (previous, desktop, stale.status)
+                env = assert_exclusive_native_desktop(desktop)
+                print(f"{previous or 'initial'} -> {desktop}: native shell and VNC ready in {switch_ms} ms; no foreign desktop processes", flush=True)
                 try:
-                    await asyncio.to_thread(check, desktop)
+                    await asyncio.to_thread(native_terminal_test, desktop, shared_file, expected)
+                    expected += desktop + "\n"
+                    assert shared_file.read_text() == expected
+                    if desktop not in visited:
+                        await asyncio.to_thread(assert_native_app_menu, desktop, env)
+                        await asyncio.to_thread(native_application_test, desktop)
+                        await asyncio.to_thread(additional_native_apps_test, desktop, env)
                 except (AssertionError, subprocess.SubprocessError) as error:
-                    failures.append(f"{desktop}: {check.__name__}: {error}")
+                    failures.append(f"{desktop}: native regression: {error}")
                     print(failures[-1], flush=True)
+                visited.add(desktop)
+                previous = desktop
+            assert shared_file.read_text() == "shared-system-fixture\n" + "".join(name+"\n" for name in sequence)
+        print("All six switch directions preserved the same saved file; no previous shell or wrong-desktop relay", flush=True)
+        print("Real switch timing (ms):", switch_timings, flush=True)
         assert not failures, "\n".join(failures)
 
 

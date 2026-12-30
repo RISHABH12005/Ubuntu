@@ -103,3 +103,7 @@ default_favorites = subprocess.check_output(
 )
 assert ast.literal_eval(default_favorites.strip()) == list(gnome_favorites)
 print("KDE and Ubuntu GNOME: all default pinned launchers resolve to installed applications")
+
+# XDG-scoped menu masks keep each shipped desktop family out of the others.
+from configure_desktop_menus import configure_desktop_menus
+configure_desktop_menus()
