@@ -93,7 +93,7 @@ footer{margin:auto var(--gutter) 0;border-top:1px solid var(--line);padding:18px
 <footer><span class="connection">Private Codespaces connection</span><span>One desktop runs at a time · noVNC</span><span>Independent Ubuntu-based workspace</span></footer>
 </main>
 <section id="viewer" hidden aria-label="Remote desktop">
-<div id="bar"><div class="viewer-group"><button id="back">← Choose desktop</button><strong id="current"></strong></div><div class="viewer-group viewer-actions"><label for="display-mode" class="display-label">Display</label><select id="display-mode" aria-label="Display scaling"><option value="auto">Adaptive</option><option value="fit">Fit display</option><option value="native">Actual size</option></select><button id="fullscreen" aria-pressed="false">Fullscreen</button><button id="hide-bar" aria-controls="bar">Hide toolbar</button><span id="view-status" role="status"></span></div></div><button id="reveal" hidden aria-controls="bar" aria-label="Show toolbar" title="Show toolbar (Alt+Shift+H)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><div id="viewer-note" role="status" hidden></div><div id="screen"></div></section>
+<div id="bar"><div class="viewer-group"><button id="back">← Choose desktop</button><strong id="current"></strong></div><div class="viewer-group viewer-actions"><label for="display-mode" class="display-label">Display</label><select id="display-mode" aria-label="Display scaling"><option value="auto">Adaptive</option><option value="fit">Fit display</option><option value="native">Actual size</option></select><button id="fullscreen" aria-pressed="false">Fullscreen</button><button id="restart-desktop" title="Restart the current graphical session">Restart</button><button id="hide-bar" aria-controls="bar">Hide toolbar</button><span id="view-status" role="status"></span></div></div><button id="reveal" hidden aria-controls="bar" aria-label="Show toolbar" title="Show toolbar (Alt+Shift+H)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><div id="viewer-note" role="status" hidden></div><div id="screen"></div></section>
 <script type="module" nonce="__NONCE__">
 const csrf='__CSRF__';
 const names={kde:'KDE Plasma',gnome:'GNOME',xfce:'Xfce'};
@@ -129,26 +129,29 @@ async function leaveViewer(message){if(leaving)return;leaving=true;back.disabled
 }
 async function refreshStatus(){try{const response=await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(8000)});if(response.ok){active=(await response.json()).desktop;paintActive();return true;}}catch{}return false;}
 if(await refreshStatus()&&active)status.textContent=names[active]+' is running. Select it to reconnect.';
-async function launch(desktop){
+async function launch(desktop,{restart=false}={}){
  if(busy||leaving||!Object.hasOwn(names,desktop))return;
- if(active&&active!==desktop&&!confirm('Switch desktop? Open graphical applications in '+names[active]+' will close. Save your work first.'))return;
+ if(restart&&(!active||active!==desktop||!confirm('Restart '+names[desktop]+'? All open graphical applications will close. Save your work first.')))return;
+ if(!restart&&active&&active!==desktop&&!confirm('Switch desktop? Open graphical applications in '+names[active]+' will close. Save your work first.'))return;
  busy=true;buttons.forEach(b=>{b.disabled=true;b.dataset.loading=String(b.dataset.desktop===desktop);});paintActive();
  status.textContent='Starting '+names[desktop]+'… Please wait.';
+ if(restart){dropConnection();viewStatus.textContent='Restarting…';viewStatus.dataset.connected='false';}
  try{
   const {default:RFB}=await import('/novnc/core/rfb.js');
-  const response=await fetch('/api/launch/'+desktop,{method:'POST',headers:{'X-Desktop-CSRF':csrf},signal:AbortSignal.timeout(95000)});
+  const response=await fetch('/api/launch/'+desktop+(restart?'?restart=1':''),{method:'POST',headers:{'X-Desktop-CSRF':csrf},signal:AbortSignal.timeout(180000)});
   const result=await response.json();if(!response.ok)throw new Error(result.error||'Unable to launch desktop.');
   active=desktop;dropConnection();viewer.hidden=false;bar.hidden=false;reveal.hidden=true;note.hidden=true;
   document.querySelector('#current').textContent=names[desktop];viewStatus.textContent='Connecting…';viewStatus.dataset.connected='false';
   const url=new URL('/ws',location.href);url.protocol=location.protocol==='https:'?'wss:':'ws:';url.searchParams.set('token',csrf);url.searchParams.set('desktop',desktop);
   const connection=new RFB(screen,url.href);rfb=connection;connection.compressionLevel=2;connection.qualityLevel=7;sizeDisplay();
-  connection.addEventListener('connect',()=>{if(rfb!==connection)return;connected=true;viewStatus.textContent='Connected';viewStatus.dataset.connected='true';sizeDisplay();connection.focus();scheduleDockHide(5000);});
+  connection.addEventListener('connect',()=>{if(rfb!==connection)return;connected=true;viewStatus.textContent='Connected';viewStatus.dataset.connected='true';sizeDisplay();connection.focus();if(result.warning){viewStatus.textContent='Display may be blank';flash(result.warning);scheduleDockHide(12000);}else scheduleDockHide(5000);});
   connection.addEventListener('disconnect',()=>{if(rfb===connection)void leaveViewer('Disconnected. Select '+names[active]+' to reconnect.');});
-  status.textContent=names[desktop]+' is running.';
+  status.textContent=result.warning||names[desktop]+' is running.';
  }catch(error){await leaveViewer('Could not start '+names[desktop]+'. Check the Codespaces terminal logs.');await refreshStatus();}
  finally{busy=false;buttons.forEach(b=>{b.disabled=false;b.dataset.loading='false';});paintActive();}
 }
 buttons.forEach(button=>button.addEventListener('click',()=>launch(button.dataset.desktop)));
+document.querySelector('#restart-desktop').addEventListener('click',()=>{if(active)void launch(active,{restart:true});});
 back.addEventListener('click',()=>leaveViewer(active?names[active]+' is still running. Select it to reconnect.':'Choose a desktop.'));
 fullscreen.addEventListener('click',async()=>{freezeResize();fullscreen.disabled=true;try{if(document.fullscreenElement===viewer)await document.exitFullscreen();else await viewer.requestFullscreen();}catch{flash('Browser fullscreen unavailable. You can still use the browser’s fullscreen shortcut.');}finally{fullscreen.disabled=false;updateFullscreen();if(rfb&&connected)rfb.focus();}});
 mode.addEventListener('change',()=>{sizeDisplay();scheduleDockHide();});

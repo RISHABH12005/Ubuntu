@@ -24,7 +24,8 @@ Use **Ubuntu 24.04 LTS (Noble Numbat)** directly in your browser with GitHub Cod
 - Use the top-center dock to switch desktops, change display size or enter fullscreen.
 - The dock automatically hides; use the centered handle or **Alt+Shift+H** to show it again.
 - All three desktops share the same Ubuntu files and installed applications, but have their own menus and settings.
-- Save your work before switching: the previous graphical session closes.
+- Save your work before switching: the previous graphical session closes. If a desktop appears blank, try waking it first; the dock’s **Restart** action explicitly restarts only that desktop after confirmation.
+- The base image includes lightweight native utilities and one shared PDF viewer and browser. Add optional software using `sudo apt install <package>` when needed; Snap Store requires a supported snapd/systemd and confinement environment and is not bundled in this Codespaces container.
 
 ## Keeping your work safe
 

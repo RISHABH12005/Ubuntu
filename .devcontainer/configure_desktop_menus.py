@@ -29,7 +29,7 @@ PACKAGE_NAMES = {
     },
     "xfce": {
         "xfdesktop4", "xfwm4", "xfconf", "thunar", "mousepad", "ristretto",
-        "xarchiver", "parole", "catfish", "gigolo", "exo-utils", "xfburn",
+        "xarchiver", "parole", "catfish", "gigolo", "exo-utils", "xfburn", "galculator",
     },
 }
 ID_PREFIXES = {
@@ -41,6 +41,12 @@ ID_PREFIXES = {
 
 def desktop_family(desktop_id, packages=()):
     """Only classify installed DE-family applications; keep common apps."""
+    # A single basic PDF viewer is shared by all three environments rather
+    # than installing three separate viewers. Only this specific bundled ID.
+    if desktop_id.lower() == "org.gnome.evince.desktop" and any(
+        p.split(":", 1)[0] == "evince" for p in packages
+    ):
+        return None
     owners = set()
     for package in packages:
         # dpkg may return arch-qualified names, e.g. kde-config:amd64.

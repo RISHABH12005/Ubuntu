@@ -9,6 +9,7 @@ import signal
 import string
 import stat
 import subprocess
+import sys
 import time
 from urllib.parse import urlsplit
 from aiohttp import web, WSMsgType
@@ -98,6 +99,42 @@ def same_origin(request):
         return False
 
 
+class BlankDesktopError(RuntimeError):
+    """A running desktop has no visible frame; never discard its apps implicitly."""
+
+
+class FrameStartupError(RuntimeError):
+    """A new, unconnected desktop failed to render."""
+
+
+# Inspect only a color-range boolean locally; never write or transmit pixels.
+FRAME_PROBE = """import os
+from PIL import ImageGrab
+try:
+    extrema = ImageGrab.grab(xdisplay=os.environ['DISPLAY']).convert('RGB').getextrema()
+    print(int(any(hi - lo > 2 for lo, hi in extrema)))
+except (OSError, RuntimeError):
+    print('unknown')
+"""
+
+
+async def visible_frame(env):
+    child = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", FRAME_PROBE, env=env,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        output, _ = await asyncio.wait_for(child.communicate(), timeout=4)
+    except asyncio.TimeoutError:
+        if child.returncode is None:
+            child.kill()
+        await child.wait()
+        return None
+    if child.returncode or output.strip() not in (b"0", b"1"):
+        return None
+    return output.strip() == b"1"
+
+
 class Session:
     def __init__(self):
         self.lock = asyncio.Lock()
@@ -130,96 +167,128 @@ class Session:
         self.processes.clear()
         self.desktop = None
 
-    async def start(self, desktop):
+    def display_environment(self):
+        env = gui_environment(os.environ)
+        env.update(DISPLAY=":1", XAUTHORITY=str(STATE / "Xauthority"),
+                   XDG_RUNTIME_DIR=str(STATE / "runtime"))
+        return env
+
+    async def start(self, desktop, *, restart=False):
         async with self.lock:
-            if self.desktop == desktop and self.active():
+            if restart and (self.desktop != desktop or not self.active()):
+                raise RuntimeError("The requested desktop is no longer running")
+            if self.desktop == desktop and self.active() and not restart:
+                # A blank app or a screen lock can also look black. Preserve
+                # the running session, and offer the user explicit recovery.
+                if await visible_frame(self.display_environment()) is not True:
+                    raise BlankDesktopError("Existing desktop appears blank")
                 return
-            switch_started = time.monotonic()
-            await self.stop()
-            stopped_at = time.monotonic()
-            env = gui_environment(os.environ)
-            runtime = STATE / "runtime"
-            runtime.mkdir(mode=0o700, exist_ok=True)
-            if runtime.is_symlink():
-                raise RuntimeError("Desktop runtime path must not be a symbolic link")
-            auth = STATE / "Xauthority"
-            fd = os.open(auth, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-            try:
-                info = os.fstat(fd)
-                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
-                    raise RuntimeError("Xauthority must be a private regular file")
-                os.fchmod(fd, 0o600)
-            finally:
-                os.close(fd)
-            env.update(DISPLAY=":1", XAUTHORITY=str(auth), XDG_RUNTIME_DIR=str(runtime))
-            # Never remove X locks or kill processes owned by other applications.
-            try:
-                subprocess.run(["xauth", "-f", str(auth), "add", ":1", ".", secrets.token_hex(16)], check=True, env=env)
-                with (STATE / "vnc.log").open("w") as log:
-                    self.processes.append(subprocess.Popen([
-                        "Xtigervnc", ":1", "-localhost", "yes", "-SecurityTypes", "None",
-                        "-geometry", "1440x900", "-depth", "24", "-AlwaysShared", "-nolisten", "tcp",
-                        "-rfbport", str(VNC_PORT), "-auth", str(auth)
-                    ], env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True))
-                for _ in range(80):
-                    if not self.active():
-                        raise RuntimeError("VNC server exited; see vnc.log")
-                    check = await asyncio.create_subprocess_exec("xdpyinfo", env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                    if await check.wait() == 0:
-                        break
-                    await asyncio.sleep(.25)
-                else:
-                    raise RuntimeError("X11 startup timed out; see vnc.log")
-                with (STATE / "session.log").open("w") as log:
-                    self.processes.append(subprocess.Popen(["/usr/local/bin/desktop-session", desktop], env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True))
-                # Readiness is based on a real EWMH manager plus the native
-                # shell/panel processes, not an arbitrary five-second delay.
-                # Require a stable ready interval to avoid a premature viewer.
-                native_shells = {
-                    "kde": ("plasmashell",),
-                    "gnome": ("gnome-shell",),
-                    "xfce": ("xfce4-panel", "xfdesktop"),
-                }[desktop]
-                ready_since = None
-                ready_wm = None
+            # A new desktop has no connected user's work: one bounded retry
+            # on a failed render is safe. Existing sessions are never retried
+            # destructively on a normal reconnect.
+            for attempt in range(2):
+                try:
+                    await self._start_once(desktop)
+                    return
+                except FrameStartupError:
+                    if attempt:
+                        raise
+                    print(f"Desktop {desktop} did not render; retrying new launch once", flush=True)
 
-                async def shell_exists(name):
-                    check = await asyncio.create_subprocess_exec(
-                        "pgrep", "-u", str(os.getuid()), "-x", name,
-                        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
-                    )
-                    return await check.wait() == 0
+    async def _start_once(self, desktop):
+        switch_started = time.monotonic()
+        await self.stop()
+        stopped_at = time.monotonic()
+        env = self.display_environment()
+        runtime = STATE / "runtime"
+        runtime.mkdir(mode=0o700, exist_ok=True)
+        if runtime.is_symlink():
+            raise RuntimeError("Desktop runtime path must not be a symbolic link")
+        auth = STATE / "Xauthority"
+        fd = os.open(auth, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+                raise RuntimeError("Xauthority must be a private regular file")
+            os.fchmod(fd, 0o600)
+        finally:
+            os.close(fd)
+        env.update(DISPLAY=":1", XAUTHORITY=str(auth), XDG_RUNTIME_DIR=str(runtime))
+        # Never remove X locks or kill processes owned by other applications.
+        try:
+            subprocess.run(["xauth", "-f", str(auth), "add", ":1", ".", secrets.token_hex(16)], check=True, env=env)
+            with (STATE / "vnc.log").open("w") as log:
+                self.processes.append(subprocess.Popen([
+                    "Xtigervnc", ":1", "-localhost", "yes", "-SecurityTypes", "None",
+                    "-geometry", "1440x900", "-depth", "24", "-AlwaysShared", "-nolisten", "tcp",
+                    "-rfbport", str(VNC_PORT), "-auth", str(auth)
+                ], env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True))
+            for _ in range(80):
+                if not self.active():
+                    raise RuntimeError("VNC server exited; see vnc.log")
+                check = await asyncio.create_subprocess_exec("xdpyinfo", env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if await check.wait() == 0:
+                    break
+                await asyncio.sleep(.25)
+            else:
+                raise RuntimeError("X11 startup timed out; see vnc.log")
+            with (STATE / "session.log").open("w") as log:
+                self.processes.append(subprocess.Popen(["/usr/local/bin/desktop-session", desktop], env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True))
+            # Readiness is based on a real EWMH manager plus the native
+            # shell/panel processes, not an arbitrary five-second delay.
+            # Require a stable ready interval to avoid a premature viewer.
+            native_shells = {
+                "kde": ("plasmashell",),
+                "gnome": ("gnome-shell",),
+                "xfce": ("xfce4-panel", "xfdesktop"),
+            }[desktop]
+            ready_since = None
+            ready_wm = None
+            frame_wait_since = None
 
-                for _ in range(120):
-                    if not self.active():
-                        raise RuntimeError("Desktop exited; see session.log")
-                    check = await asyncio.create_subprocess_exec("xprop", "-root", "_NET_SUPPORTING_WM_CHECK", env=env, stdout=asyncio.subprocess.PIPE, stderr=subprocess.DEVNULL)
-                    output, _ = await check.communicate()
-                    match = re.search(rb"window id # (0x[0-9a-f]+)", output)
-                    wm = int(match.group(1), 16) if match else 0
-                    if wm and all(await asyncio.gather(*(shell_exists(name) for name in native_shells))):
-                        now = time.monotonic()
+            async def shell_exists(name):
+                check = await asyncio.create_subprocess_exec(
+                    "pgrep", "-u", str(os.getuid()), "-x", name,
+                    stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                )
+                return await check.wait() == 0
+
+            for _ in range(120):
+                if not self.active():
+                    raise RuntimeError("Desktop exited; see session.log")
+                check = await asyncio.create_subprocess_exec("xprop", "-root", "_NET_SUPPORTING_WM_CHECK", env=env, stdout=asyncio.subprocess.PIPE, stderr=subprocess.DEVNULL)
+                output, _ = await check.communicate()
+                match = re.search(rb"window id # (0x[0-9a-f]+)", output)
+                wm = int(match.group(1), 16) if match else 0
+                if wm and all(await asyncio.gather(*(shell_exists(name) for name in native_shells))):
+                    now = time.monotonic()
+                    if frame_wait_since is None:
+                        frame_wait_since = now
+                    if await visible_frame(env) is True:
                         if ready_since is None or ready_wm != wm:
                             ready_since, ready_wm = now, wm
                         elif now - ready_since >= 1.0:
                             break
                     else:
                         ready_since, ready_wm = None, None
-                    await asyncio.sleep(.5)
+                        if now - frame_wait_since >= 12.0:
+                            raise FrameStartupError("Native shell did not render a visible frame")
                 else:
-                    raise RuntimeError("Native desktop shell startup timed out; see session.log")
-                self.desktop = desktop
-                finished = time.monotonic()
-                print(
-                    f"Desktop {desktop} ready: previous GUI stopped in {round((stopped_at-switch_started)*1000)} ms, "
-                    f"native startup {round((finished-stopped_at)*1000)} ms, "
-                    f"total {round((finished-switch_started)*1000)} ms",
-                    flush=True,
-                )
-            except BaseException:
-                await self.stop()
-                raise
-
+                    ready_since, ready_wm, frame_wait_since = None, None, None
+                await asyncio.sleep(.5)
+            else:
+                raise RuntimeError("Native desktop shell startup timed out; see session.log")
+            self.desktop = desktop
+            finished = time.monotonic()
+            print(
+                f"Desktop {desktop} ready: previous GUI stopped in {round((stopped_at-switch_started)*1000)} ms, "
+                f"native startup {round((finished-stopped_at)*1000)} ms, "
+                f"total {round((finished-switch_started)*1000)} ms",
+                flush=True,
+            )
+        except BaseException:
+            await self.stop()
+            raise
 
 def make_app(session, expected_auth, novnc_dir=ROOT / "novnc"):
     @web.middleware
@@ -273,7 +342,12 @@ def make_app(session, expected_auth, novnc_dir=ROOT / "novnc"):
         if desktop not in DESKTOPS:
             raise web.HTTPNotFound()
         try:
-            await session.start(desktop)
+            if request.query.get("restart") == "1":
+                await session.start(desktop, restart=True)
+            else:
+                await session.start(desktop)
+        except BlankDesktopError:
+            return web.json_response({"desktop": desktop, "warning": "Desktop appears blank. Try waking it, or restart after saving open work."})
         except Exception as error:
             print("Desktop launch failed:", type(error).__name__, flush=True)
             return web.json_response({"error": "Desktop launch failed. See the Codespaces terminal logs."}, status=503)

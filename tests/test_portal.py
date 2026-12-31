@@ -3,7 +3,7 @@ import asyncio
 import base64
 import importlib.util
 import os
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 from pathlib import Path
 import tempfile
 import unittest
@@ -62,13 +62,46 @@ class SecurityTests(unittest.TestCase):
             self.assertEqual(target.read_text(), "do-not-read-or-write")
 
 
+class RenderReadinessTests(unittest.IsolatedAsyncioTestCase):
+    async def test_blank_reconnect_does_not_restart_or_stop_existing_session(self):
+        session = portal.Session()
+        session.desktop = "gnome"
+        session.processes = [Mock(poll=Mock(return_value=None))]
+        with patch.object(portal, "visible_frame", AsyncMock(return_value=False)), \
+             patch.object(session, "_start_once", AsyncMock()) as start:
+            with self.assertRaises(portal.BlankDesktopError):
+                await session.start("gnome")
+            start.assert_not_awaited()
+            self.assertEqual(session.desktop, "gnome")
+
+    async def test_healthy_reconnect_and_confirmed_restart(self):
+        session = portal.Session()
+        session.desktop = "gnome"
+        session.processes = [Mock(poll=Mock(return_value=None))]
+        with patch.object(portal, "visible_frame", AsyncMock(return_value=True)), \
+             patch.object(session, "_start_once", AsyncMock()) as start:
+            await session.start("gnome")
+            start.assert_not_awaited()
+            await session.start("gnome", restart=True)
+            start.assert_awaited_once_with("gnome")
+            with self.assertRaises(RuntimeError):
+                await session.start("kde", restart=True)
+
+    async def test_new_blank_start_retries_once_then_reports_failure(self):
+        session = portal.Session()
+        with patch.object(session, "_start_once", AsyncMock(side_effect=portal.FrameStartupError())) as start:
+            with self.assertRaises(portal.FrameStartupError):
+                await session.start("gnome")
+            self.assertEqual(start.await_count, 2)
+
+
 class FakeSession:
     desktop = None
 
     def active(self):
         return self.desktop is not None
 
-    async def start(self, desktop):
+    async def start(self, desktop, *, restart=False):
         self.desktop = desktop
 
     async def stop(self):
@@ -126,6 +159,21 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await response.json(), {"desktop": desktop})
             response = await self.client.get("/api/status", headers=self.auth)
             self.assertEqual(await response.json(), {"desktop": desktop})
+
+    async def test_blank_warning_preserves_session_and_restart_requires_csrf(self):
+        self.session.desktop = "gnome"
+        headers = dict(self.auth, **{"X-Desktop-CSRF": portal.CSRF})
+        with patch.object(self.session, "start", AsyncMock(side_effect=portal.BlankDesktopError())) as start:
+            response = await self.client.post("/api/launch/gnome", headers=headers)
+            self.assertEqual(response.status, 200)
+            self.assertIn("warning", await response.json())
+            start.assert_awaited_once_with("gnome")
+        self.assertEqual(self.session.desktop, "gnome")
+        self.assertEqual((await self.client.post("/api/launch/gnome?restart=1", headers=self.auth)).status, 403)
+        with patch.object(self.session, "start", AsyncMock()) as start:
+            response = await self.client.post("/api/launch/gnome?restart=1", headers=headers)
+            self.assertEqual(response.status, 200)
+            start.assert_awaited_once_with("gnome", restart=True)
 
     async def test_cross_origin_launch_and_websocket_rejected(self):
         headers = dict(self.auth, **{"X-Desktop-CSRF": portal.CSRF, "Origin": "https://unrelated.invalid"})

@@ -5,15 +5,15 @@ RUN apt-get update \
     && apt-get upgrade -y \
     && . /etc/os-release && test "$ID" = ubuntu && test "$VERSION_ID" = "24.04" && test "$VERSION_CODENAME" = noble \
     && apt-get install -y --no-install-recommends \
-        ca-certificates curl gnupg dbus dbus-x11 python3-aiohttp python3-gi xdg-utils desktop-file-utils shared-mime-info gvfs gvfs-backends \
+        ca-certificates curl gnupg dbus dbus-x11 python3-aiohttp python3-gi python3-pil xdg-utils desktop-file-utils shared-mime-info gvfs gvfs-backends \
         tigervnc-standalone-server novnc xauth x11-utils x11-xserver-utils xdotool \
         libgl1-mesa-dri mesa-utils fonts-dejavu fonts-liberation fonts-ubuntu fonts-noto-core fonts-noto-mono \
         ubuntu-session gnome-shell gnome-settings-daemon gnome-control-center gnome-menus \
-        gnome-terminal nautilus gnome-text-editor gnome-calculator eog file-roller gnome-themes-extra yaru-theme-gtk yaru-theme-icon \
+        gnome-terminal nautilus gnome-text-editor gnome-calculator gnome-system-monitor gnome-clocks eog file-roller evince gnome-themes-extra yaru-theme-gtk yaru-theme-icon \
         ubuntu-settings ubuntu-wallpapers adwaita-icon-theme dconf-cli \
         gnome-shell-extension-ubuntu-dock gnome-shell-extension-appindicator gnome-shell-extension-desktop-icons-ng \
-        kde-plasma-desktop kubuntu-settings-desktop kwin-x11 konsole dolphin breeze breeze-icon-theme systemsettings kate gwenview ark kcalc \
-        xfce4 xfce4-terminal xfce4-goodies mousepad ristretto xarchiver tumbler thunar-archive-plugin gtk2-engines-murrine gtk2-engines-pixbuf \
+        kde-plasma-desktop kubuntu-settings-desktop kwin-x11 konsole dolphin breeze breeze-icon-theme systemsettings kate gwenview ark kcalc plasma-systemmonitor \
+        xfce4 xfce4-terminal xfce4-goodies galculator mousepad ristretto xarchiver tumbler thunar-archive-plugin gtk2-engines-murrine gtk2-engines-pixbuf \
         greybird-gtk-theme elementary-xfce-icon-theme \
     && install -d -m 0755 /etc/apt/keyrings \
     && curl -fsSL https://packages.mozilla.org/apt/repo-signing-key.gpg -o /etc/apt/keyrings/packages.mozilla.org.asc \

@@ -92,6 +92,10 @@ def assert_native_app_menu(desktop, env):
     assert visible, f"{desktop}: no native applications visible"
     assert not masks & visible, f"{desktop}: foreign applications still visible: {sorted(masks & visible)}"
     assert "firefox.desktop" in visible, f"{desktop}: shared Firefox launcher disappeared"
+    assert "org.gnome.Evince.desktop" in visible, f"{desktop}: shared PDF viewer missing"
+    required = {"gnome": {"org.gnome.SystemMonitor.desktop", "org.gnome.clocks.desktop"},
+                "kde": {"org.kde.plasma-systemmonitor.desktop"}, "xfce": {"galculator.desktop"}}[desktop]
+    assert required <= visible, f"{desktop}: basic native utilities missing: {sorted(required - visible)}"
     # Xfburn belongs to xfce4-goodies; the visual GNOME app-grid audit
     # exposed this unprefixed package, independently of generated mask IDs.
     if desktop == "xfce":
@@ -469,6 +473,18 @@ async def main():
                     async with client.get(BASE + "/ws", params={"desktop": previous, "token": token}) as stale:
                         assert stale.status == 409, (previous, desktop, stale.status)
                 env = assert_exclusive_native_desktop(desktop)
+                def assert_visible_frame():
+                    check = subprocess.run(["/usr/bin/python3", "-c", "from PIL import ImageGrab; e=ImageGrab.grab().convert('RGB').getextrema(); assert any(hi-lo>2 for lo,hi in e), e"], env=env, check=True, capture_output=True, timeout=5)
+                    return check.returncode
+                await asyncio.to_thread(assert_visible_frame)
+                shell_name = {"gnome": "gnome-shell", "kde": "plasmashell", "xfce": "xfce4-panel"}[desktop]
+                before = subprocess.check_output(["pgrep", "-x", shell_name]).split()
+                # Same-desktop reconnect must neither restart the graphical
+                # session nor report a healthy connection to a blank display.
+                async with client.post(BASE + "/api/launch/" + desktop, headers={"X-Desktop-CSRF": token}) as response:
+                    assert response.status == 200 and not (await response.json()).get("warning"), desktop
+                await asyncio.to_thread(assert_visible_frame)
+                assert subprocess.check_output(["pgrep", "-x", shell_name]).split() == before, f"{desktop}: reconnect restarted native shell"
                 print(f"{previous or 'initial'} -> {desktop}: native shell and VNC ready in {switch_ms} ms; no foreign desktop processes", flush=True)
                 try:
                     await asyncio.to_thread(native_terminal_test, desktop, shared_file, expected)
@@ -484,6 +500,15 @@ async def main():
                 visited.add(desktop)
                 previous = desktop
             assert shared_file.read_text() == "shared-system-fixture\n" + "".join(name+"\n" for name in sequence)
+            # All fixture application windows have closed before this explicit
+            # restart. Verify the same desktop really renders again and the
+            # shared saved data survives the restart.
+            async with client.post(BASE + "/api/launch/xfce?restart=1", headers={"X-Desktop-CSRF": token}) as response:
+                assert response.status == 200 and not (await response.json()).get("warning")
+            env = assert_exclusive_native_desktop("xfce")
+            await asyncio.to_thread(assert_visible_frame)
+            assert shared_file.read_text() == expected
+            print("Confirmed graphical restart rendered a visible frame and preserved saved data", flush=True)
         print("All six switch directions preserved the same saved file; no previous shell or wrong-desktop relay", flush=True)
         print("Real switch timing (ms):", switch_timings, flush=True)
         assert not failures, "\n".join(failures)

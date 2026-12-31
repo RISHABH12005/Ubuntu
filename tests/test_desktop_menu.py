@@ -21,6 +21,8 @@ class DesktopMenuTests(unittest.TestCase):
         self.assertEqual(menus.desktop_family("org.kde.konsole.desktop"), "kde")
         self.assertEqual(menus.desktop_family("org.xfce.Terminal.desktop"), "xfce")
         self.assertIsNone(menus.desktop_family("firefox.desktop", ("firefox",)))
+        self.assertIsNone(menus.desktop_family("org.gnome.Evince.desktop", ("evince:amd64",)))
+        self.assertEqual(menus.desktop_family("galculator.desktop", ("galculator",)), "xfce")
         self.assertIsNone(menus.desktop_family("custom-app.desktop", ("custom-app",)))
         self.assertIsNone(menus.desktop_family("shared.desktop", ("gnome-shell", "plasma-desktop")))
 
@@ -52,6 +54,8 @@ class DesktopMenuTests(unittest.TestCase):
             "xfce4-terminal.desktop": ("xfce4-terminal", "xfce"),
             "xfburn.desktop": ("xfburn", "xfce"),
             "firefox.desktop": ("firefox", None),
+            "org.gnome.Evince.desktop": ("evince", None),
+            "galculator.desktop": ("galculator", "xfce"),
             "my-app.desktop": ("my-app", None),
         }
         with tempfile.TemporaryDirectory() as temp:

@@ -69,29 +69,47 @@ def write_fixture_files(root):
         'user_pref("startup.homepage_welcome_url.additional", "");\n',
         encoding="utf-8",
     )
-    return image, archive, page, profile
+    pdf = root / "qa-document.pdf"
+    # Generate a tiny valid PDF locally; no document content or network.
+    stream = b"BT /F1 14 Tf 20 40 Td (Ubuntu PDF fixture) Tj ET"
+    objects = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>", b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>", b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream"]
+    content = b"%PDF-1.4\n"
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(content))
+        content += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(content)
+    content += b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    content += b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % xref
+    pdf.write_bytes(content)
+    return image, archive, page, profile, pdf
 
 
 def application_cases(desktop, root):
-    image, archive, page, profile = write_fixture_files(root)
+    image, archive, page, profile, pdf = write_fixture_files(root)
     common = AppCase(
         "Firefox", ("firefox", "--no-remote", "--profile", str(profile),
                     "--new-window", page.as_uri()),
         r"(firefox|navigator)", "Ubuntu native browser smoke fixture",
     )
+    pdf_case = AppCase("PDF Viewer", ("evince", str(pdf)), r"(evince|org.gnome.Evince)", "qa-document")
     choices = {
         "gnome": (
             AppCase("Calculator", ("gnome-calculator",), r"(gnome-calculator|org.gnome.Calculator)"),
+            AppCase("System Monitor", ("gnome-system-monitor",), r"(gnome-system-monitor|org.gnome.SystemMonitor)"),
+            AppCase("Clocks", ("gnome-clocks",), r"(gnome-clocks|org.gnome.clocks)"),
             AppCase("Image Viewer", ("eog", str(image)), r"(eog|org.gnome.eog)", "qa-image"),
             AppCase("Archive Manager", ("file-roller", str(archive)),
                     r"(file-roller|org.gnome.FileRoller)", "qa-archive"),
         ),
         "kde": (
             AppCase("KCalc", ("kcalc",), r"(kcalc|org.kde.kcalc)"),
+            AppCase("System Monitor", ("plasma-systemmonitor",), r"(plasma-systemmonitor|org.kde.plasma-systemmonitor)"),
             AppCase("Gwenview", ("gwenview", str(image)), r"(gwenview|org.kde.gwenview)", "qa-image"),
             AppCase("Ark", ("ark", str(archive)), r"(ark|org.kde.ark)", "qa-archive"),
         ),
         "xfce": (
+            AppCase("Calculator", ("galculator",), r"galculator"),
             AppCase("Ristretto", ("ristretto", str(image)), r"ristretto", "qa-image"),
             AppCase("Xarchiver", ("xarchiver", str(archive)), r"xarchiver", "qa-archive"),
             AppCase("Task Manager", ("xfce4-taskmanager",), r"(xfce4-taskmanager|taskmanager)"),
@@ -101,7 +119,7 @@ def application_cases(desktop, root):
             AppCase("Xfburn (window only)", ("xfburn",), r"xfburn"),
         ),
     }
-    return (*choices[desktop], common)
+    return (*choices[desktop], pdf_case, common)
 
 
 def session_environment(desktop, supplied=None):
